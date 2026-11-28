@@ -45,6 +45,12 @@ MIN_FOOD_ITEMS = 8
 # returned.
 MIN_BAR_ITEMS = 5
 
+# Same idea, for music — below this many real music items (from
+# places.find_music_venues' raw category search; there's no ingest content
+# pipeline for this category at all), top up with curated_food.
+# suggest_music_venues' named, insider-feeling picks.
+MIN_MUSIC_ITEMS = 5
+
 # Serve-time backstop for an ingested item's place_verified=True, which
 # ingest/pipeline.py otherwise only re-checks when the ingest job itself
 # runs again (see its own GROUNDING_REFRESH_DAYS, 30 days by default). If
@@ -511,6 +517,12 @@ async def _grounded_items(
     meaningful for the manual taste-entry path — Spotify's artist-name
     signal has no genre to key off), biases which kind of venue gets found.
 
+    A city with fewer than MIN_MUSIC_ITEMS real music picks after that raw
+    Places search gets topped up the same way bars do — curated_food.
+    suggest_music_venues' named, insider-feeling picks, ground-truthed
+    against Places same as any other candidate. This only *adds*, never
+    replaces — the raw Places results above are always kept as-is.
+
     `chefs`, when given (manually typed, see FavoriteChefs.jsx), supplements
     the food list with any real restaurant Places finds for that chef/foodie
     account's name in this city — see places.find_chef_venues.
@@ -767,6 +779,31 @@ async def _grounded_items(
                 **({"lat": ground["lat"], "lng": ground["lng"]} if ground.get("lat") is not None and ground.get("lng") is not None else {}),
             }
             for i, (s, ground) in enumerate(zip(bar_suggestions, bar_grounded))
+            if ground and s["name"].lower() not in existing_names
+        ]
+
+    music_count = sum(1 for i in items if i["type"] == "music")
+    if places.configured() and curated_food.configured() and music_count < MIN_MUSIC_ITEMS:
+        existing_names = {i["name"].lower() for i in items}
+        music_suggestions = await asyncio.to_thread(curated_food.suggest_music_venues, city_name, music_genre, 10)
+        music_grounded = await asyncio.gather(
+            *(places.find_place(s["name"], city_name, country, s.get("area", "")) for s in music_suggestions)
+        )
+        items = items + [
+            {
+                "id": ground["place_id"] or f"llm-music-{city_id}-{i}",
+                "type": "music",
+                "name": s["name"],
+                "meta": "Suggested pick",
+                "genre": s["genre"],
+                "addr": ground["addr"],
+                "why": s["why"],
+                "place_verified": True,
+                **({"rating": ground["rating"]} if ground.get("rating") is not None else {}),
+                **({"photo_ref": ground["photo_ref"]} if ground.get("photo_ref") else {}),
+                **({"lat": ground["lat"], "lng": ground["lng"]} if ground.get("lat") is not None and ground.get("lng") is not None else {}),
+            }
+            for i, (s, ground) in enumerate(zip(music_suggestions, music_grounded))
             if ground and s["name"].lower() not in existing_names
         ]
 

@@ -47,6 +47,13 @@ class BarSuggestion(BaseModel):
     area: str = ""
 
 
+class MusicVenueSuggestion(BaseModel):
+    name: str
+    why: str
+    genre: str
+    area: str = ""
+
+
 class GenreGuess(BaseModel):
     genres: list[str]
 
@@ -175,6 +182,75 @@ def suggest_bars(city: str, limit: int = 10) -> list:
         return []
     return [
         {"name": s.name, "why": s.why, "area": s.area} for s in suggestions if s.name.strip()
+    ]
+
+
+def suggest_music_venues(city: str, genre: str = "", limit: int = 10) -> list:
+    """Same contract as suggest_venues/suggest_bars, for live-music venues —
+    used in main.py as a top-up alongside places.find_music_venues' raw
+    Places category search, for a city with too few real music picks.
+    Unlike that raw search, this asks for specific, well-regarded names
+    rather than whatever Places' generic "live music venue" category
+    happens to return, same gap this closes for food vs. a flat
+    restaurant-category search and bars vs. a flat bar-category search.
+
+    `genre` is a hard requirement, not a mere bias, same reasoning as
+    suggest_venues' cuisine_hint: main.py's _with_personal_why only adds a
+    "Matches your X taste" line when an item's own genre field matches, so
+    a suggestion Gemini didn't itself tag with the requested genre would
+    never actually read as personalized even if it happened to pass
+    through everything else.
+    """
+    if not configured():
+        return []
+
+    if genre:
+        genre_hint = (
+            f" Every single suggestion must genuinely be a {genre} venue — a place "
+            f"actually known for {genre}, not merely a general venue that occasionally "
+            f"books it alongside other genres."
+        )
+    else:
+        genre_hint = ""
+    prompt = (
+        f"You are a well-traveled local nightlife guide for {city}. Suggest {limit} "
+        f"genuinely interesting, currently-operating live-music venues there for a "
+        f"visitor — the kind a well-connected local would specifically recommend by name "
+        f"(a jazz club, concert hall, intimate listening room, or neighborhood favorite), "
+        f"not generic category picks. A mix of well-loved local spots and a couple of "
+        f"buzzy newer places, not just the single most famous tourist stop.{genre_hint} "
+        f"Only name real venues you are confident actually exist and are currently "
+        f"operating — never invent a name. If you're not confident {city} has {limit} "
+        f"such venues, return fewer rather than guessing or padding. Give each one's "
+        f"full, most commonly used business name — not a nickname or shortened version "
+        f"of it — since this name is used to look the place up afterward. For each, also "
+        f"provide a one-sentence reason it's worth visiting; its primary genre as the "
+        f"single closest match from this exact list: {', '.join(MUSIC_GENRES)} (use the "
+        f"closest fit even if imperfect); and, only if you know it and especially if the "
+        f"name alone could refer to more than one location, the specific neighborhood or "
+        f"district it's in — otherwise leave that field empty rather than guessing."
+    )
+    try:
+        response = _get_client().models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=list[MusicVenueSuggestion],
+            ),
+        )
+    except Exception as exc:
+        log.warning("curated_food music suggestion request failed for %r: %s", city, exc)
+        return []
+
+    suggestions = response.parsed
+    if suggestions is None:
+        log.warning("curated_food music response didn't parse against the schema: %r", response.text)
+        return []
+    return [
+        {"name": s.name, "why": s.why, "genre": s.genre, "area": s.area}
+        for s in suggestions
+        if s.name.strip()
     ]
 
 
