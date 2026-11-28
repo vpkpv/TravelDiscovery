@@ -275,6 +275,23 @@ _TYPE_BY_KIND = {"restaurant": "food", "bar": "bar"}
 _CURATED_CITY_COUNTRY = {c["name"].lower(): c["country"] for c in CITIES}
 
 
+def _normalized_city(city: str, country: str) -> str:
+    """Strips a redundant ", <country>" suffix Gemini sometimes appends to
+    the city field inconsistently within the same extraction batch —
+    confirmed live: a New York Times world-article run tagged four NYC
+    venues "New York, United States" while every other NYC venue from the
+    same and other sources was plain "New York", fragmenting them into a
+    second Firestore venues/{slug} doc (places._slugify has no way to know
+    these two strings mean the same city) that the app's city browser
+    never reads from. Only strips when the suffix matches this candidate's
+    own `country` field, so a city that's genuinely always written with a
+    country (none currently are) would be untouched.
+    """
+    if country and city.lower().endswith(f", {country.strip().lower()}"):
+        return city[: -(len(country) + 2)].strip()
+    return city
+
+
 def _disambiguated_city(city: str, country: str) -> str:
     """Guards against a same-named-but-unrelated place colliding with a
     much bigger curated city already in this app — confirmed live: Texas
@@ -309,7 +326,7 @@ async def ingest_world_article(url: str, source_label: str, db=None, kind: str =
 
     grounded = []
     for candidate in candidates:
-        city = candidate["city"].strip()
+        city = _normalized_city(candidate["city"].strip(), candidate.get("country", ""))
         if not city:
             # Gemini didn't give a usable city for this one (seen live: an
             # empty string from a multi-city source where one entry's city
