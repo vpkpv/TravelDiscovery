@@ -1509,6 +1509,18 @@ WORLD_ARTICLES = [
         "url": "https://guide.michelin.com/pl/en/article/michelin-guide-ceremony/the-full-list-of-michelin-star-restaurants-in-poland",
         "source": "MICHELIN Guide — Full List of Michelin Star Restaurants in Poland",
     },
+    # URL surfaced directly in a WebSearch result's structured links,
+    # 2026-11-28 — daily-discovery scheduled search, added at user request
+    # same day. Michelin's first-ever Southwest Edition (Nevada, Arizona,
+    # New Mexico, Utah), revealed Aug 2026 — spans multiple states/cities
+    # (4 Las Vegas restaurants starred, Joël Robuchon at MGM Grand the
+    # region's only 2-star, plus entries in Arizona/New Mexico/Utah), so
+    # filed here rather than tagged to one city. Complements Phoenix's
+    # existing Infatuation source and Las Vegas's existing Time Out one.
+    {
+        "url": "https://www.michelin.com/publications/produits-et-services/le-guide-michelin-premiere-selection-restaurants-sud-ouest-americain",
+        "source": "MICHELIN Guide — First Selection of Southwest American Restaurants",
+    },
 ]
 
 # city -> country, so places.find_place can reject a same-named result in
