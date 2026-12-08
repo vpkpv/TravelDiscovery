@@ -28,6 +28,13 @@ city's photo, barely change week to week), catches that sharing. A
 transient failure is never cached — only a genuine answer (including a
 genuine "nothing found") is, so a temporary Places outage doesn't get
 pinned in place for a week.
+
+Each cache is also backed by Firestore (see persistent_cache.py) when
+AUTH_ENABLED is set, because the in-process tier is lost every time Cloud
+Run scales an instance to zero or a deploy replaces it — which, for a
+low-traffic pilot, is most of the time. Firestore holds the same answers
+for the same TTL so a cold instance reads them back instead of re-billing
+Places.
 """
 
 import asyncio
@@ -42,6 +49,7 @@ from typing import Optional
 import httpx
 
 import chef_style
+import persistent_cache
 
 API_KEY = os.environ.get("GOOGLE_PLACES_API_KEY", "").strip()
 BASE = "https://places.googleapis.com/v1"
@@ -69,12 +77,33 @@ class _TTLCache:
     other value, including an empty dict/list/string, is treated as a real,
     stable answer (e.g. "this candidate name genuinely has no match") and
     stays cached for the full TTL.
+
+    With a `namespace`, a miss here checks Firestore (persistent_cache)
+    before calling `fetch`, and a fresh answer from `fetch` is written back
+    there, inside the same shared task so concurrent callers still trigger
+    at most one lookup of each kind. Keys must then be JSON-serializable.
     """
 
-    def __init__(self, ttl: float, max_entries: int = 5000):
+    def __init__(self, ttl: float, max_entries: int = 5000, namespace: str = ""):
         self.ttl = ttl
         self.max_entries = max_entries
+        self.namespace = namespace
         self._entries: dict = {}
+
+    async def _fetch_through(self, key, fetch):
+        if self.namespace:
+            stored = await persistent_cache.get(self.namespace, key)
+            if stored is not persistent_cache.MISS:
+                value, seconds_left = stored
+                entry = self._entries.get(key)
+                if entry is not None:
+                    # Don't let the in-memory copy outlive the stored one.
+                    self._entries[key] = (time.monotonic() + min(self.ttl, seconds_left), entry[1])
+                return value
+        result = await fetch()
+        if self.namespace and result is not None:
+            await persistent_cache.put(self.namespace, key, result, self.ttl)
+        return result
 
     async def get_or_fetch(self, key, fetch):
         now = time.monotonic()
@@ -86,7 +115,7 @@ class _TTLCache:
                 self._entries = {k: v for k, v in self._entries.items() if v[0] > now}
                 if len(self._entries) >= self.max_entries:
                     self._entries.clear()
-            task = asyncio.ensure_future(fetch())
+            task = asyncio.ensure_future(self._fetch_through(key, fetch))
             self._entries[key] = (now + self.ttl, task)
         try:
             result = await asyncio.shield(task)
@@ -98,13 +127,17 @@ class _TTLCache:
         return result
 
 
-_autocomplete_cache = _TTLCache(AUTOCOMPLETE_TTL)
-_grounding_cache = _TTLCache(GROUNDING_TTL)
-_music_cache = _TTLCache(GROUNDING_TTL)
-_restaurant_search_cache = _TTLCache(GROUNDING_TTL)
-_geocode_cache = _TTLCache(GROUNDING_TTL)
-_bar_cache = _TTLCache(GROUNDING_TTL)
-_photo_cache = _TTLCache(PHOTO_TTL, max_entries=PHOTO_CACHE_MAX_ENTRIES)
+_autocomplete_cache = _TTLCache(AUTOCOMPLETE_TTL, namespace="autocomplete")
+_grounding_cache = _TTLCache(GROUNDING_TTL, namespace="grounding")
+_music_cache = _TTLCache(GROUNDING_TTL, namespace="music")
+_restaurant_search_cache = _TTLCache(GROUNDING_TTL, namespace="restaurant")
+_geocode_cache = _TTLCache(GROUNDING_TTL, namespace="geocode")
+_bar_cache = _TTLCache(GROUNDING_TTL, namespace="bars")
+_city_photo_cache = _TTLCache(PHOTO_TTL, namespace="city_photo")
+# Photo bytes: the in-memory tier stays capped (real image payloads), while
+# Firestore keeps every one — the docstring on photo_media explains why
+# photos were the single biggest Places cost.
+_photo_cache = _TTLCache(PHOTO_TTL, max_entries=PHOTO_CACHE_MAX_ENTRIES, namespace="photo")
 
 
 def configured() -> bool:
@@ -734,7 +767,15 @@ async def find_city_photo(city: str, country: str = "") -> Optional[str]:
     """
     if not configured():
         return None
+    # Previously only behind main.py's 15-minute, per-instance cache, so
+    # nearly every cold results view paid for a fresh Text Search here.
+    key = (_normalize(city), _normalize(country))
+    ref = await _city_photo_cache.get_or_fetch(key, lambda: _fetch_city_photo(city, country))
+    return ref or None
 
+
+async def _fetch_city_photo(city: str, country: str) -> Optional[str]:
+    """None on failure; "" when Places genuinely has nothing (cacheable)."""
     data = await _post(
         "places:searchText",
         {"textQuery": f"{city} skyline landmark", "languageCode": "en"},
@@ -748,4 +789,4 @@ async def find_city_photo(city: str, country: str = "") -> Optional[str]:
         ref = _first_photo_ref(place)
         if ref:
             return ref
-    return None
+    return ""

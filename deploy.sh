@@ -138,6 +138,20 @@ if [ "${AUTH_ENABLED:-}" = "true" ]; then
   echo "after signing in once so a uid exists to approve."
 fi
 
+if [ "${AUTH_ENABLED:-}" = "true" ]; then
+  # api/persistent_cache.py stores Places answers in places_cache with an
+  # expires_at timestamp; this TTL policy lets Firestore delete expired
+  # ones on its own. Idempotent. Needs index-admin rights, so a deployer
+  # without them just gets a note — the app ignores expired docs either way.
+  if ! gcloud firestore fields ttls update expires_at \
+      --collection-group=places_cache --enable-ttl --async --quiet >/dev/null 2>&1; then
+    echo
+    echo "Note: couldn't set the Firestore TTL policy on places_cache.expires_at."
+    echo "Run once as a project owner to auto-delete expired Places cache entries:"
+    echo "  gcloud firestore fields ttls update expires_at --collection-group=places_cache --enable-ttl"
+  fi
+fi
+
 MCP_URL=""
 if [ "${DEPLOY_MCP:-}" = "true" ]; then
   echo
