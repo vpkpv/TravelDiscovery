@@ -264,10 +264,31 @@ async def current_user(authorization: str = Header(default="")) -> dict:
     if not user:
         raise HTTPException(status_code=401, detail="invalid or expired token")
 
-    if not await asyncio.to_thread(is_approved, user["uid"], user["email"]):
+    if not await _is_approved_cached(user["uid"], user["email"]):
         raise HTTPException(status_code=403, detail="account not yet approved")
 
     return user
+
+
+# Every authenticated request used to do a Firestore read (approved_users/
+# {uid}) before the endpoint even started — the results screen alone fires
+# several API calls per load, each paying that round trip. Only a *positive*
+# answer is cached, so a just-approved user is let in on their next request
+# as before; the cost is that a revoke takes up to this long to bite on
+# instances other than the one that handled it (revoke_email clears its
+# own instance's entry immediately). Fine for a closed pilot.
+_APPROVAL_CACHE_TTL = 300  # seconds
+_approval_cache: dict = {}
+
+
+async def _is_approved_cached(uid: str, email: str) -> bool:
+    now = time.monotonic()
+    if _approval_cache.get(uid, 0) > now:
+        return True
+    ok = await asyncio.to_thread(is_approved, uid, email)
+    if ok:
+        _approval_cache[uid] = now + _APPROVAL_CACHE_TTL
+    return ok
 
 
 async def require_admin(authorization: str = Header(default="")) -> dict:
@@ -376,6 +397,7 @@ def revoke_email(email: str) -> dict:
     except firebase_auth.UserNotFoundError:
         return {"email": email, "had_account": False}
     firestore_client().collection("approved_users").document(user.uid).delete()
+    _approval_cache.pop(user.uid, None)
     return {"email": email, "had_account": True, "uid": user.uid}
 
 

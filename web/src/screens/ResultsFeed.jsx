@@ -132,6 +132,10 @@ function ResultCard({ item, saved, onToggleSave, onDismiss, country }) {
         <img
           src={photoUrl(item.photo_ref, 200)}
           alt=""
+          // Off-screen cards' photos wait until scrolled near, so the first
+          // screenful (and the hero) isn't competing with 20+ thumbnails.
+          loading="lazy"
+          decoding="async"
           onError={() => setPhotoFailed(true)}
           style={{ width: 92, height: 104, borderRadius: 15, flexShrink: 0, objectFit: 'cover' }}
         />
@@ -422,7 +426,6 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('recommended');
   const [items, setItems] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
   const [saved, setSaved] = useState({});
   const [surprise, setSurprise] = useState(null); // null = browsing, {items, seed} = surprise mode
   const [cityPhotoRef, setCityPhotoRef] = useState(null);
@@ -468,11 +471,14 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
     // genuinely fast load feel artificially slow.
     const minDisplay = new Promise((resolve) => setTimeout(resolve, 500));
     Promise.all([
-      api.results({ city: citySlug, filter, musicGenre, chefs: favoriteChefs, cuisines, tripId: trip?.id || '' }),
+      // Always the full list — the Food/Music/Bars chips filter it locally
+      // below. The server's cache key never included the filter anyway, so
+      // refetching per chip only added a network round trip (plus the
+      // 500ms loading floor) to what is just a client-side type filter.
+      api.results({ city: citySlug, filter: 'all', musicGenre, chefs: favoriteChefs, cuisines, tripId: trip?.id || '' }),
       minDisplay,
     ]).then(([d]) => {
       setItems(d.items);
-      setTotalCount(d.count);
       setCityPhotoRef(d.city_photo_ref || null);
       setLoading(false);
     }).catch((exc) => {
@@ -486,11 +492,10 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
       // state instead of silently showing stale, wrong-city data.
       console.error('results fetch failed:', exc);
       setItems([]);
-      setTotalCount(0);
       setCityPhotoRef(null);
       setLoading(false);
     });
-  }, [citySlug, filter, musicGenre, favoriteChefs, cuisines, trip]);
+  }, [citySlug, musicGenre, favoriteChefs, cuisines, trip]);
 
   const showHero = Boolean(cityPhotoRef) && !heroFailed;
 
@@ -517,7 +522,6 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
   // browse screen would list it, same as saved picks today.
   const dismissItem = (item) => {
     setItems((list) => list.filter((i) => i.id !== item.id));
-    setTotalCount((c) => Math.max(0, c - 1));
     api.dismissItem(item.id).catch(() => {});
   };
 
@@ -528,7 +532,9 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
     });
   };
 
-  const showing = sortItems(surprise ? surprise.items : items, surprise ? 'recommended' : sort);
+  const visible = filter === 'all' ? items : items.filter((i) => i.type === filter);
+  const totalCount = visible.length;
+  const showing = sortItems(surprise ? surprise.items : visible, surprise ? 'recommended' : sort);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>

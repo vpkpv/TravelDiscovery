@@ -17,6 +17,7 @@ load_dotenv()  # picks up api/.env for local dev — see .env.example
 
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import RedirectResponse, Response
 from firebase_admin import firestore
 from pydantic import BaseModel
@@ -223,6 +224,22 @@ _NATIVE_APP_ORIGINS = ["capacitor://localhost", "https://localhost", "http://loc
 _origins = ["*"] if _allowed == "*" else [
     o.strip() for o in _allowed.split(",") if o.strip()
 ] + _NATIVE_APP_ORIGINS
+
+class _GZipExceptPhotos(GZipMiddleware):
+    """gzip for JSON responses (a results payload is tens of KB of
+    repetitive keys/text and compresses ~5-8x, which matters on a phone
+    connection), skipping /api/photo — JPEGs are already compressed, so
+    re-compressing them only burns CPU.
+    """
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("path", "").startswith("/api/photo"):
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+app.add_middleware(_GZipExceptPhotos, minimum_size=1000)
 
 app.add_middleware(
     CORSMiddleware,
@@ -521,6 +538,62 @@ async def _cached_suggestions(kind: str, fn, *args) -> list:
     return await _suggestion_cache.get_or_fetch(key, _fetch) or []
 
 
+# Thin wrappers so _llm_top_up can take one callable per type. Same keys
+# _grounded_items used to pass _cached_suggestions directly, so stored
+# Firestore entries stay valid.
+async def _cached_suggest_venues(city_name: str, cuisines: tuple, limit: int) -> list:
+    return await _cached_suggestions("food", curated_food.suggest_venues, city_name, sorted(cuisines), limit)
+
+
+async def _cached_suggest_bars(city_name: str, limit: int) -> list:
+    return await _cached_suggestions("bars", curated_food.suggest_bars, city_name, limit)
+
+
+async def _cached_suggest_music_venues(city_name: str, genre: str, limit: int) -> list:
+    return await _cached_suggestions("music", curated_food.suggest_music_venues, city_name, genre, limit)
+
+
+async def _noop():
+    return []
+
+
+async def _llm_top_up(kind: str, city_id: str, city_name: str, country: str, suggest, *suggest_args) -> list:
+    """Gemini suggestions of one type, ground-truthed against Places. A
+    suggestion that doesn't resolve to a real place is dropped like any
+    other candidate (see the design doc). Returns new items only; the
+    caller dedupes them by name against what it already has.
+    """
+    suggestions = await suggest(*suggest_args)
+    grounded = await asyncio.gather(
+        *(places.find_place(s["name"], city_name, country, s.get("area", "")) for s in suggestions)
+    )
+    out = []
+    for i, (s, ground) in enumerate(zip(suggestions, grounded)):
+        if not ground:
+            continue
+        item = {
+            "id": ground["place_id"] or f"llm-{kind}-{city_id}-{i}",
+            "type": kind,
+            "name": s["name"],
+            "meta": "Suggested pick",
+            "addr": ground["addr"],
+            "why": s["why"],
+            "place_verified": True,
+        }
+        if kind == "food":
+            item["cuisine"] = s.get("cuisine", "")
+        if kind == "music":
+            item["genre"] = s["genre"]
+        if ground.get("rating") is not None:
+            item["rating"] = ground["rating"]
+        if ground.get("photo_ref"):
+            item["photo_ref"] = ground["photo_ref"]
+        if ground.get("lat") is not None and ground.get("lng") is not None:
+            item["lat"], item["lng"] = ground["lat"], ground["lng"]
+        out.append(item)
+    return out
+
+
 async def _grounded_items(
     city_id: str, music_genre: str = "", chefs: Optional[list] = None, cuisines: Optional[list] = None
 ) -> list:
@@ -622,9 +695,6 @@ async def _grounded_items(
     want_music = places.configured() and not any(i["type"] == "music" for i in items)
     want_bars = places.configured() and not any(i["type"] == "bar" for i in items)
     want_chefs = places.configured() and bool(chefs)
-
-    async def _noop():
-        return []
 
     music_venues, bars, chef_venues = await asyncio.gather(
         places.find_music_venues(city_name, music_genre, country=country) if want_music else _noop(),
@@ -749,89 +819,36 @@ async def _grounded_items(
     else:
         food_count = sum(1 for i in items if i["type"] == "food")
 
-    if places.configured() and curated_food.configured() and food_count < MIN_FOOD_ITEMS:
-        existing_names = {i["name"].lower() for i in items}
-        # suggest_venues makes a synchronous (blocking) Gemini SDK call —
-        # run it off the event loop so a slow Gemini response doesn't
-        # freeze every other concurrent request this server is handling.
-        # Ask for more than MIN_FOOD_ITEMS when a cuisine filter is active:
-        # the filter below only keeps suggestions genuinely tagged with a
-        # wanted cuisine, and grounding drops some outright — asking for
-        # only MIN_FOOD_ITEMS-worth here reliably left the final count well
-        # under it once both of those losses were accounted for.
-        suggestion_limit = 16 if cuisines else 10
-        suggestions = await _cached_suggestions(
-            "food", curated_food.suggest_venues, city_name, sorted(cuisines or []), suggestion_limit
-        )
-        grounded = await asyncio.gather(
-            *(places.find_place(s["name"], city_name, country, s.get("area", "")) for s in suggestions)
-        )
-        items = items + [
-            {
-                "id": ground["place_id"] or f"llm-food-{city_id}-{i}",
-                "type": "food",
-                "name": s["name"],
-                "meta": "Suggested pick",
-                "addr": ground["addr"],
-                "why": s["why"],
-                "cuisine": s.get("cuisine", ""),
-                "place_verified": True,
-                **({"rating": ground["rating"]} if ground.get("rating") is not None else {}),
-                **({"photo_ref": ground["photo_ref"]} if ground.get("photo_ref") else {}),
-                **({"lat": ground["lat"], "lng": ground["lng"]} if ground.get("lat") is not None and ground.get("lng") is not None else {}),
-            }
-            for i, (s, ground) in enumerate(zip(suggestions, grounded))
-            if ground and s["name"].lower() not in existing_names
-        ]
-
+    # Food, bar and music top-ups are independent: each one only reads the
+    # post-Places `items` above to decide whether it's needed, and only adds
+    # items of its own type. They used to run back to back, so a thin city
+    # paid for up to three blocking Gemini calls (each several seconds) plus
+    # their grounding in sequence on every cache-cold request. Running them
+    # concurrently cuts that to roughly the slowest single one. Name dedupe
+    # still happens below, in the same food -> bar -> music order as before.
     bar_count = sum(1 for i in items if i["type"] == "bar")
-    if places.configured() and curated_food.configured() and bar_count < MIN_BAR_ITEMS:
-        existing_names = {i["name"].lower() for i in items}
-        bar_suggestions = await _cached_suggestions("bars", curated_food.suggest_bars, city_name, 10)
-        bar_grounded = await asyncio.gather(
-            *(places.find_place(s["name"], city_name, country, s.get("area", "")) for s in bar_suggestions)
-        )
-        items = items + [
-            {
-                "id": ground["place_id"] or f"llm-bar-{city_id}-{i}",
-                "type": "bar",
-                "name": s["name"],
-                "meta": "Suggested pick",
-                "addr": ground["addr"],
-                "why": s["why"],
-                "place_verified": True,
-                **({"rating": ground["rating"]} if ground.get("rating") is not None else {}),
-                **({"photo_ref": ground["photo_ref"]} if ground.get("photo_ref") else {}),
-                **({"lat": ground["lat"], "lng": ground["lng"]} if ground.get("lat") is not None and ground.get("lng") is not None else {}),
-            }
-            for i, (s, ground) in enumerate(zip(bar_suggestions, bar_grounded))
-            if ground and s["name"].lower() not in existing_names
-        ]
-
     music_count = sum(1 for i in items if i["type"] == "music")
-    if places.configured() and curated_food.configured() and music_count < MIN_MUSIC_ITEMS:
+    can_top_up = places.configured() and curated_food.configured()
+    # Ask for more than MIN_FOOD_ITEMS when a cuisine filter is active: the
+    # filter below only keeps suggestions genuinely tagged with a wanted
+    # cuisine, and grounding drops some outright — asking for only
+    # MIN_FOOD_ITEMS-worth here reliably left the final count well under it
+    # once both of those losses were accounted for.
+    suggestion_limit = 16 if cuisines else 10
+    food_new, bar_new, music_new = await asyncio.gather(
+        _llm_top_up(
+            "food", city_id, city_name, country, _cached_suggest_venues, city_name, tuple(cuisines or []), suggestion_limit
+        ) if can_top_up and food_count < MIN_FOOD_ITEMS else _noop(),
+        _llm_top_up(
+            "bar", city_id, city_name, country, _cached_suggest_bars, city_name, 10
+        ) if can_top_up and bar_count < MIN_BAR_ITEMS else _noop(),
+        _llm_top_up(
+            "music", city_id, city_name, country, _cached_suggest_music_venues, city_name, music_genre, 10
+        ) if can_top_up and music_count < MIN_MUSIC_ITEMS else _noop(),
+    )
+    for new_items in (food_new, bar_new, music_new):
         existing_names = {i["name"].lower() for i in items}
-        music_suggestions = await _cached_suggestions("music", curated_food.suggest_music_venues, city_name, music_genre, 10)
-        music_grounded = await asyncio.gather(
-            *(places.find_place(s["name"], city_name, country, s.get("area", "")) for s in music_suggestions)
-        )
-        items = items + [
-            {
-                "id": ground["place_id"] or f"llm-music-{city_id}-{i}",
-                "type": "music",
-                "name": s["name"],
-                "meta": "Suggested pick",
-                "genre": s["genre"],
-                "addr": ground["addr"],
-                "why": s["why"],
-                "place_verified": True,
-                **({"rating": ground["rating"]} if ground.get("rating") is not None else {}),
-                **({"photo_ref": ground["photo_ref"]} if ground.get("photo_ref") else {}),
-                **({"lat": ground["lat"], "lng": ground["lng"]} if ground.get("lat") is not None and ground.get("lng") is not None else {}),
-            }
-            for i, (s, ground) in enumerate(zip(music_suggestions, music_grounded))
-            if ground and s["name"].lower() not in existing_names
-        ]
+        items = items + [i for i in new_items if i["name"].lower() not in existing_names]
 
     if cuisines:
         # Only food items are subject to this — music is untouched, and a
@@ -867,17 +884,53 @@ _results_cache: dict = {}
 _city_photo_cache: dict = {}
 
 
+# Past the TTL, a cached entry is still served (up to _RESULTS_STALE_MAX
+# old) while a background refresh replaces it — stale-while-revalidate. A
+# venue list that's 20 minutes old is just as good to a user as a fresh one,
+# but making them wait 10+ seconds for the recompute every 15 minutes isn't.
+# Only a city/filter combo nobody has asked for in the last day (or a fresh
+# instance) pays the full cold cost. Concurrent cold requests for the same
+# combo share one computation instead of each running their own.
+_RESULTS_STALE_MAX = 24 * 3600  # seconds
+_results_inflight: dict = {}
+
+
+def _refresh_grounded_items(key: tuple, city_id: str, music_genre: str, chefs, cuisines) -> asyncio.Future:
+    task = _results_inflight.get(key)
+    if task is not None:
+        return task
+
+    async def _run():
+        items = await _grounded_items(city_id, music_genre, chefs, cuisines)
+        _results_cache[key] = (time.monotonic(), items)
+        return items
+
+    task = asyncio.ensure_future(_run())
+    _results_inflight[key] = task
+
+    def _done(t):
+        _results_inflight.pop(key, None)
+        if not t.cancelled() and t.exception() is not None:
+            log.warning("results refresh failed for %s: %s", key, t.exception())
+
+    task.add_done_callback(_done)
+    return task
+
+
 async def _cached_grounded_items(
     city_id: str, music_genre: str = "", chefs: Optional[list] = None, cuisines: Optional[list] = None
 ) -> list:
     key = (city_id, music_genre, tuple(sorted(chefs or [])), tuple(sorted(cuisines or [])))
     now = time.monotonic()
     cached = _results_cache.get(key)
-    if cached and now - cached[0] < _RESULTS_CACHE_TTL:
-        return cached[1]
-    items = await _grounded_items(city_id, music_genre, chefs, cuisines)
-    _results_cache[key] = (now, items)
-    return items
+    if cached:
+        age = now - cached[0]
+        if age < _RESULTS_CACHE_TTL:
+            return cached[1]
+        if age < _RESULTS_STALE_MAX:
+            _refresh_grounded_items(key, city_id, music_genre, chefs, cuisines)
+            return cached[1]
+    return await asyncio.shield(_refresh_grounded_items(key, city_id, music_genre, chefs, cuisines))
 
 
 async def _cached_city_photo(city_id: str) -> Optional[str]:
@@ -917,7 +970,7 @@ async def _rank_by_trip_distance(items: list, trip_id: str, uid: str) -> list:
     left untouched.
     """
     ref = _trips_collection(uid).document(trip_id)
-    doc = ref.get()
+    doc = await asyncio.to_thread(ref.get)
     if not doc.exists:
         return items
     trip = doc.to_dict()
@@ -949,10 +1002,10 @@ async def _rank_by_trip_distance(items: list, trip_id: str, uid: str) -> list:
                 "couldn't geocode trip %s's base_address %r — distance ranking stays off for it",
                 trip_id, trip.get("base_address", ""),
             )
-            ref.update({"geocode_failed_at": time.time()})
+            await asyncio.to_thread(ref.update, {"geocode_failed_at": time.time()})
             return items
         base_lat, base_lng = geo["lat"], geo["lng"]
-        ref.update({"base_lat": base_lat, "base_lng": base_lng})
+        await asyncio.to_thread(ref.update, {"base_lat": base_lat, "base_lng": base_lng})
 
     # The "pre-show picks are walkable to Disney Hall" half of the
     # distance/slot-aware ranking story — an anchor event is where the trip
@@ -1094,7 +1147,7 @@ class PrefsBody(BaseModel):
 
 
 @app.get("/api/prefs")
-async def get_prefs(user: dict = Depends(auth.current_user)):
+def get_prefs(user: dict = Depends(auth.current_user)):
     """Cross-device sync for onboarding preferences (taste method, cuisines,
     favorite chefs, visited cities, ...) — keyed by the signed-in Firebase
     uid, so a device with no localStorage of its own (or one that's been
@@ -1110,7 +1163,7 @@ async def get_prefs(user: dict = Depends(auth.current_user)):
 
 
 @app.post("/api/prefs")
-async def save_prefs(body: PrefsBody, user: dict = Depends(auth.current_user)):
+def save_prefs(body: PrefsBody, user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     auth.firestore_client().collection("user_prefs").document(user["uid"]).set(body.prefs)
@@ -1123,7 +1176,7 @@ class SavedItemBody(BaseModel):
 
 
 @app.get("/api/saved")
-async def get_saved(user: dict = Depends(auth.current_user)):
+def get_saved(user: dict = Depends(auth.current_user)):
     """Cross-device/session persistence for saved picks — a browsable
     history across cities and trips, not the in-page-only toggle that
     used to vanish the moment the tab closed (see ResultsFeed.jsx). Same
@@ -1137,7 +1190,7 @@ async def get_saved(user: dict = Depends(auth.current_user)):
 
 
 @app.put("/api/saved/{item_id}")
-async def save_item(item_id: str, body: SavedItemBody, user: dict = Depends(auth.current_user)):
+def save_item(item_id: str, body: SavedItemBody, user: dict = Depends(auth.current_user)):
     """Upserts one saved item, keyed by its own id within the user's single
     saved_picks doc — merge=True so this never touches any other saved
     item, only ever adding/replacing this one key.
@@ -1151,7 +1204,7 @@ async def save_item(item_id: str, body: SavedItemBody, user: dict = Depends(auth
 
 
 @app.delete("/api/saved/{item_id}")
-async def unsave_item(item_id: str, user: dict = Depends(auth.current_user)):
+def unsave_item(item_id: str, user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     ref = auth.firestore_client().collection("saved_picks").document(user["uid"])
@@ -1168,14 +1221,14 @@ def _dismissed_ids(uid: str) -> set:
 
 
 @app.get("/api/dismissed")
-async def get_dismissed(user: dict = Depends(auth.current_user)):
+def get_dismissed(user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     return {"ids": list(_dismissed_ids(user["uid"]))}
 
 
 @app.put("/api/dismissed/{item_id}")
-async def dismiss_item(item_id: str, user: dict = Depends(auth.current_user)):
+def dismiss_item(item_id: str, user: dict = Depends(auth.current_user)):
     """Marks one venue as not wanted — permanently filtered out of this
     account's results everywhere, not just hidden for the current page
     load (see get_results' filter against this same collection). Same
@@ -1192,7 +1245,7 @@ async def dismiss_item(item_id: str, user: dict = Depends(auth.current_user)):
 
 
 @app.delete("/api/dismissed/{item_id}")
-async def undismiss_item(item_id: str, user: dict = Depends(auth.current_user)):
+def undismiss_item(item_id: str, user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     ref = auth.firestore_client().collection("dismissed_picks").document(user["uid"])
@@ -1233,7 +1286,7 @@ def _trips_collection(uid: str):
 
 
 @app.get("/api/trips")
-async def list_trips(user: dict = Depends(auth.current_user)):
+def list_trips(user: dict = Depends(auth.current_user)):
     """A user's saved trips — trip planning's foundational story (see the
     Product Backlog artifact's "Trips" epic). Stored under
     users/{uid}/trips, the target per-user subcollection shape (see
@@ -1270,12 +1323,12 @@ async def create_trip(body: TripBody, user: dict = Depends(auth.current_user)):
         raise HTTPException(status_code=404, detail="auth not enabled")
     data = await _geocoded_trip_data(body)
     ref = _trips_collection(user["uid"]).document()
-    ref.set(data)
+    await asyncio.to_thread(ref.set, data)
     return {"id": ref.id, **data}
 
 
 @app.get("/api/trips/{trip_id}")
-async def get_trip(trip_id: str, user: dict = Depends(auth.current_user)):
+def get_trip(trip_id: str, user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     doc = _trips_collection(user["uid"]).document(trip_id).get()
@@ -1289,15 +1342,15 @@ async def update_trip(trip_id: str, body: TripBody, user: dict = Depends(auth.cu
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     ref = _trips_collection(user["uid"]).document(trip_id)
-    if not ref.get().exists:
+    if not (await asyncio.to_thread(ref.get)).exists:
         raise HTTPException(status_code=404, detail="trip not found")
     data = await _geocoded_trip_data(body)
-    ref.set(data)
+    await asyncio.to_thread(ref.set, data)
     return {"id": trip_id, **data}
 
 
 @app.delete("/api/trips/{trip_id}")
-async def delete_trip(trip_id: str, user: dict = Depends(auth.current_user)):
+def delete_trip(trip_id: str, user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     ref = _trips_collection(user["uid"]).document(trip_id)
@@ -1328,7 +1381,7 @@ async def set_anchor_event(trip_id: str, body: AnchorEventBody, user: dict = Dep
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     ref = _trips_collection(user["uid"]).document(trip_id)
-    doc = ref.get()
+    doc = await asyncio.to_thread(ref.get)
     if not doc.exists:
         raise HTTPException(status_code=404, detail="trip not found")
     trip = doc.to_dict()
@@ -1346,12 +1399,12 @@ async def set_anchor_event(trip_id: str, body: AnchorEventBody, user: dict = Dep
         "lat": ground.get("lat"),
         "lng": ground.get("lng"),
     }
-    ref.update({"anchor": anchor})
+    await asyncio.to_thread(ref.update, {"anchor": anchor})
     return {"id": trip_id, **trip, "anchor": anchor}
 
 
 @app.delete("/api/trips/{trip_id}/anchor")
-async def clear_anchor_event(trip_id: str, user: dict = Depends(auth.current_user)):
+def clear_anchor_event(trip_id: str, user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     ref = _trips_collection(user["uid"]).document(trip_id)
@@ -1410,7 +1463,7 @@ def _trip_time_slots(trip: dict) -> list:
 
 
 @app.get("/api/trips/{trip_id}/slots")
-async def get_trip_slots(trip_id: str, user: dict = Depends(auth.current_user)):
+def get_trip_slots(trip_id: str, user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     doc = _trips_collection(user["uid"]).document(trip_id).get()
@@ -1420,6 +1473,12 @@ async def get_trip_slots(trip_id: str, user: dict = Depends(auth.current_user)):
 
 
 async def _trip_booking_targets(uid: str, trip_id: str) -> dict:
+    # Plain Firestore reads (blocking) — kept off the event loop so they
+    # don't stall every other in-flight request on this instance.
+    return await asyncio.to_thread(_trip_booking_targets_blocking, uid, trip_id)
+
+
+def _trip_booking_targets_blocking(uid: str, trip_id: str) -> dict:
     """One trip's shortlist, shaped for handing off to a separate
     booking-capable agent (e.g. Muse, via an MCP tool or a ChatGPT Action)
     to actually make reservations — this app does taste-matched curation
@@ -1466,7 +1525,7 @@ def _matching_saved_picks(uid: str, city: str) -> list:
 
 
 @app.post("/api/trips/{trip_id}/share")
-async def share_trip(trip_id: str, user: dict = Depends(auth.current_user)):
+def share_trip(trip_id: str, user: dict = Depends(auth.current_user)):
     """Mints (or returns the already-minted) public link for the
     "shareable trip page" story — a bare token is the only access
     control, so it's generated once per trip and reused rather than
@@ -1486,7 +1545,7 @@ async def share_trip(trip_id: str, user: dict = Depends(auth.current_user)):
 
 
 @app.delete("/api/trips/{trip_id}/share")
-async def unshare_trip(trip_id: str, user: dict = Depends(auth.current_user)):
+def unshare_trip(trip_id: str, user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     ref = _trips_collection(user["uid"]).document(trip_id)
@@ -1497,7 +1556,7 @@ async def unshare_trip(trip_id: str, user: dict = Depends(auth.current_user)):
 
 
 @app.get("/api/trips/shared/{token}")
-async def get_shared_trip(token: str):
+def get_shared_trip(token: str):
     """Public, unauthenticated counterpart to share_trip — deliberately
     no auth.current_user dependency, since whoever gets sent the link is
     never expected to have (or need) a TravelDiscovery account. A bare
@@ -1531,7 +1590,7 @@ async def get_shared_trip(token: str):
 
 
 @app.get("/api/trips/{trip_id}/scorecard")
-async def get_trip_scorecard(trip_id: str, user: dict = Depends(auth.current_user)):
+def get_trip_scorecard(trip_id: str, user: dict = Depends(auth.current_user)):
     """A before-the-trip readiness snapshot — "is this trip actually
     taste-matched and planned," not an after-the-fact rating (see the
     Product Backlog's "before/after-trip scorecards" story; there's no
@@ -1743,7 +1802,7 @@ async def _assembled_items(
     # dismissal can't be baked into it — filter it back out per-request
     # against this account's own dismissed_picks doc instead.
     if auth.configured() and uid:
-        dismissed = _dismissed_ids(uid)
+        dismissed = await asyncio.to_thread(_dismissed_ids, uid)
         if dismissed:
             items = [i for i in items if i["id"] not in dismissed]
     return items

@@ -266,6 +266,28 @@ def _in_target_country(address: str, country: str) -> bool:
     return any(variant in normalized_address for variant in _country_variants(country))
 
 
+# One pooled client per event loop instead of a fresh AsyncClient per call:
+# a new client meant a fresh DNS lookup + TCP + TLS handshake to
+# places.googleapis.com on every single Places request (~100ms+ each, and a
+# cache-cold results load makes dozens of them). Keyed by loop because the
+# ingest scripts call into this module from their own asyncio.run() loops,
+# and an httpx client can't be reused across loops.
+_http_client: Optional[httpx.AsyncClient] = None
+_http_client_loop = None
+
+
+def _http() -> httpx.AsyncClient:
+    global _http_client, _http_client_loop
+    loop = asyncio.get_running_loop()
+    if _http_client is None or _http_client_loop is not loop or _http_client.is_closed:
+        _http_client = httpx.AsyncClient(
+            timeout=5.0,
+            limits=httpx.Limits(max_connections=50, max_keepalive_connections=20),
+        )
+        _http_client_loop = loop
+    return _http_client
+
+
 async def _post(path: str, body: dict, field_mask: str = "") -> Optional[dict]:
     """None on any transport or API error — distinct from a valid response
     with an empty `places` list, which means "no error, genuinely nothing
@@ -275,9 +297,8 @@ async def _post(path: str, body: dict, field_mask: str = "") -> Optional[dict]:
     if field_mask:
         headers["X-Goog-FieldMask"] = field_mask
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.post(f"{BASE}/{path}", json=body, headers=headers)
-            data = resp.json()
+        resp = await _http().post(f"{BASE}/{path}", json=body, headers=headers)
+        data = resp.json()
     except (httpx.HTTPError, ValueError) as exc:
         log.warning("%s request failed: %s", path, exc)
         return None
@@ -484,8 +505,7 @@ async def photo_media(photo_ref: str, max_width: int = 400) -> Optional[tuple]:
 async def _fetch_photo_media(photo_ref: str, max_width: int) -> Optional[tuple]:
     url = f"{BASE}/{photo_ref}/media"
     try:
-        async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as client:
-            resp = await client.get(url, params={"key": API_KEY, "maxWidthPx": max_width})
+        resp = await _http().get(url, params={"key": API_KEY, "maxWidthPx": max_width}, follow_redirects=True)
         if resp.status_code != 200:
             return None
         return resp.content, resp.headers.get("content-type", "image/jpeg")

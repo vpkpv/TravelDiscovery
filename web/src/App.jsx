@@ -65,9 +65,20 @@ export default function App() {
     // as the localStorage write above. A signed-out or auth-not-configured
     // app just gets a rejected promise here, which is fine to ignore: local
     // storage above is already the source of truth for that case.
+    //
+    // Debounced: this used to POST on every single state change — each chip
+    // toggle, each screen step — and every POST is a Firestore write plus a
+    // taste_history log entry server-side, competing with the results fetch
+    // for the network on the way into the feed. Coalescing a burst of
+    // changes into one save after things settle loses nothing, since
+    // localStorage above already has the latest state immediately.
     if (fb.configured() && hydrated) {
-      api.savePrefs(state).catch(() => {});
+      const t = setTimeout(() => {
+        api.savePrefs(state).catch(() => {});
+      }, 800);
+      return () => clearTimeout(t);
     }
+    return undefined;
   }, [state, hydrated]);
 
   // Landing back here after /auth/spotify/callback redirects the browser
