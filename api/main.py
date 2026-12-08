@@ -514,48 +514,43 @@ async def _city_country(city_id: str) -> str:
     return country
 
 
-# Gemini suggestions per (city, taste) change only as fast as Gemini's own
-# knowledge does, so they're cached far longer than the assembled results
-# below. Bars don't depend on taste at all and music only on the genre, so
-# changing the cuisine pick or favorite chefs no longer re-runs those two
-# Gemini calls; only the food one is keyed on cuisines. An empty list (Gemini
-# erroring or returning nothing usable) is never cached, so it retries.
-_SUGGESTION_TTL = 6 * 3600  # seconds
-_suggestion_cache: dict = {}
-_suggestion_inflight: dict = {}
+# Gemini's top-up suggestions (curated_food.suggest_*) come back as a
+# different list of names on nearly every call, so each time the 15-minute
+# results cache below expired (or an instance cold-started) the next
+# request grounded a fresh batch of names, none of which places.py's
+# grounding cache had seen — up to ~36 billed Text Search calls per city
+# just for top-ups. Keeping the suggestion list itself for a week, in
+# memory and in Firestore, makes those names repeat, so their grounding is
+# a cache hit. It also saves the Gemini calls and keeps a city's picks
+# steady between visits instead of reshuffling every quarter hour. An
+# empty list (curated_food's failure value) is never cached.
+_SUGGESTION_TTL = 7 * 24 * 3600
+_suggestion_cache = places._TTLCache(_SUGGESTION_TTL, max_entries=2000, namespace="suggestions")
 
 
-async def _cached_suggestion(key: tuple, fn, *args) -> list:
-    now = time.monotonic()
-    hit = _suggestion_cache.get(key)
-    if hit and now - hit[0] < _SUGGESTION_TTL:
-        return hit[1]
-    task = _suggestion_inflight.get(key)
-    if task is None:
-        # suggest_* make a synchronous (blocking) Gemini SDK call — run it
-        # off the event loop so a slow Gemini response doesn't freeze every
-        # other concurrent request this server is handling.
-        task = asyncio.ensure_future(asyncio.to_thread(fn, *args))
-        _suggestion_inflight[key] = task
-        task.add_done_callback(lambda _t: _suggestion_inflight.pop(key, None))
-    result = await asyncio.shield(task)
-    if result:
-        _suggestion_cache[key] = (time.monotonic(), result)
-    return result
+async def _cached_suggestions(kind: str, fn, *args) -> list:
+    async def _fetch():
+        # curated_food makes a blocking Gemini SDK call; keep it off the event loop.
+        out = await asyncio.to_thread(fn, *args)
+        return out or None
+
+    key = (kind, *[tuple(a) if isinstance(a, list) else a for a in args])
+    return await _suggestion_cache.get_or_fetch(key, _fetch) or []
 
 
+# Thin wrappers so _llm_top_up can take one callable per type. Same keys
+# _grounded_items used to pass _cached_suggestions directly, so stored
+# Firestore entries stay valid.
 async def _cached_suggest_venues(city_name: str, cuisines: tuple, limit: int) -> list:
-    key = ("food", city_name.lower(), tuple(sorted(c.lower() for c in cuisines)), limit)
-    return await _cached_suggestion(key, curated_food.suggest_venues, city_name, list(cuisines), limit)
+    return await _cached_suggestions("food", curated_food.suggest_venues, city_name, sorted(cuisines), limit)
 
 
 async def _cached_suggest_bars(city_name: str, limit: int) -> list:
-    return await _cached_suggestion(("bar", city_name.lower(), limit), curated_food.suggest_bars, city_name, limit)
+    return await _cached_suggestions("bars", curated_food.suggest_bars, city_name, limit)
 
 
 async def _cached_suggest_music_venues(city_name: str, genre: str, limit: int) -> list:
-    key = ("music", city_name.lower(), genre.lower(), limit)
-    return await _cached_suggestion(key, curated_food.suggest_music_venues, city_name, genre, limit)
+    return await _cached_suggestions("music", curated_food.suggest_music_venues, city_name, genre, limit)
 
 
 async def _noop():
@@ -1679,7 +1674,7 @@ async def get_photo(ref: str, w: int = 400):
     if not result:
         raise HTTPException(status_code=404, detail="photo not found")
     content, content_type = result
-    return Response(content=content, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
+    return Response(content=content, media_type=content_type, headers={"Cache-Control": "public, max-age=604800, immutable"})
 
 
 @app.get("/api/cities")
