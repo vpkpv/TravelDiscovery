@@ -9,6 +9,7 @@ import { TripSetup } from './screens/TripSetup.jsx';
 import { ResultsFeed } from './screens/ResultsFeed.jsx';
 import { SpotifyConfirm } from './screens/SpotifyConfirm.jsx';
 import { Settings } from './screens/Settings.jsx';
+import { Recap } from './screens/Recap.jsx';
 import { api, spotifyLoginUrl } from './api.js';
 import * as fb from './firebase.js';
 import { isNative, connectSpotifyNative } from './nativeLinks.js';
@@ -43,7 +44,31 @@ const DEFAULT_STATE = {
 // looked like the app "hanging" right after the cuisines step. Merging
 // backfills any field a saved object predates, so this can't recur the
 // next time a new field is added to this state shape.
-const initial = { ...DEFAULT_STATE, ...(loadState() || {}) };
+const initial = landReturningUser({ ...DEFAULT_STATE, ...(loadState() || {}) });
+
+// "Returning user" = the taste onboarding collects is already on file:
+// some music signal (manual genres or Spotify artists) plus at least one
+// cuisine. Chefs are optional in onboarding, so they don't count.
+function hasSavedTaste(s) {
+  return Boolean((s.musicGenres?.length || s.musicArtists?.length) && s.cuisines?.length);
+}
+
+// A returning user lands on the Recap screen, not wherever `step` was last
+// left. `step` used to be restored verbatim, so a visit that ended mid-way
+// through the flow (or on Welcome, after a "← back" too far) resumed there
+// and the user re-walked genres → cuisines → chefs → city every time, even
+// though their picks were saved. Only applied at app load; navigation
+// inside a visit is unchanged.
+function landReturningUser(s) {
+  return hasSavedTaste(s) ? { ...s, step: 'recap' } : s;
+}
+
+// Settings is reachable from both Recap and Results; Done/back returns to
+// whichever opened it. Results needs a city, so fall back to Recap.
+function settingsReturnStep(s) {
+  if (s.settingsReturn === 'results' && s.city) return 'results';
+  return hasSavedTaste(s) ? 'recap' : 'welcome';
+}
 
 export default function App() {
   const [state, setState] = useState(initial);
@@ -123,7 +148,15 @@ export default function App() {
     // against this app's own blank starting state.
     if (fb.configured()) {
       api.getPrefs().then((d) => {
-        if (d.prefs) set(d.prefs);
+        if (!d.prefs) return;
+        // Only re-route to Recap if the user hasn't already moved on from
+        // the screen they loaded on — a slow fetch shouldn't yank someone
+        // back out of the city search they already tapped into.
+        setState((s) => {
+          const merged = { ...s, ...d.prefs };
+          if (s.step !== initial.step) return { ...merged, step: s.step };
+          return landReturningUser(merged);
+        });
       }).catch(() => {}).finally(() => setHydrated(true));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -236,6 +269,18 @@ export default function App() {
 
   let screen;
   switch (state.step) {
+    case 'recap':
+      screen = (
+        <Recap
+          state={state}
+          onContinueCity={() => set({ step: 'results' })}
+          onPickCity={() => set({ step: 'search' })}
+          onEdit={() => set({ step: 'settings', settingsReturn: 'recap' })}
+          onStartOver={() => set({ step: 'welcome' })}
+        />
+      );
+      break;
+
     case 'welcome':
       screen = (
         <Welcome
@@ -319,13 +364,13 @@ export default function App() {
           favoriteChefs={state.favoriteChefs}
           cuisines={state.cuisines}
           trip={state.trip}
-          onOpenSettings={() => set({ step: 'settings' })}
+          onOpenSettings={() => set({ step: 'settings', settingsReturn: 'results' })}
         />
       );
       break;
 
     case 'settings':
-      screen = <Settings state={state} onChange={set} onDone={() => set({ step: 'results' })} />;
+      screen = <Settings state={state} onChange={set} onDone={() => set({ step: settingsReturnStep(state) })} />;
       break;
 
     default:
@@ -334,12 +379,12 @@ export default function App() {
 
   return (
     <PhoneShell>
-      {state.step !== 'welcome' && (
+      {state.step !== 'welcome' && state.step !== 'recap' && (
         <div
           onClick={() => {
             if (state.step === 'results') set({ step: state.trip ? 'trip-setup' : 'search' });
             else if (state.step === 'trip-setup') set({ step: 'search' });
-            else if (state.step === 'search') set({ step: 'chefs' });
+            else if (state.step === 'search') set({ step: hasSavedTaste(state) ? 'recap' : 'chefs' });
             else if (state.step === 'chefs') set({ step: 'cuisines' });
             else if (state.step === 'cuisines') {
               // A successful Spotify connection shows the confirmation
@@ -349,7 +394,7 @@ export default function App() {
             }
             else if (state.step === 'spotify-confirm') set({ step: 'welcome' });
             else if (state.step === 'genres') set({ step: 'welcome' });
-            else if (state.step === 'settings') set({ step: 'results' });
+            else if (state.step === 'settings') set({ step: settingsReturnStep(state) });
           }}
           style={{ position: 'absolute', zIndex: 10, margin: '16px 0 0 16px', cursor: 'pointer', opacity: 0.5, fontSize: 13 }}
         >
