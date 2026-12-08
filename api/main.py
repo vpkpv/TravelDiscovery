@@ -497,6 +497,30 @@ async def _city_country(city_id: str) -> str:
     return country
 
 
+# Gemini's top-up suggestions (curated_food.suggest_*) come back as a
+# different list of names on nearly every call, so each time the 15-minute
+# results cache below expired (or an instance cold-started) the next
+# request grounded a fresh batch of names, none of which places.py's
+# grounding cache had seen — up to ~36 billed Text Search calls per city
+# just for top-ups. Keeping the suggestion list itself for a week, in
+# memory and in Firestore, makes those names repeat, so their grounding is
+# a cache hit. It also saves the Gemini calls and keeps a city's picks
+# steady between visits instead of reshuffling every quarter hour. An
+# empty list (curated_food's failure value) is never cached.
+_SUGGESTION_TTL = 7 * 24 * 3600
+_suggestion_cache = places._TTLCache(_SUGGESTION_TTL, max_entries=2000, namespace="suggestions")
+
+
+async def _cached_suggestions(kind: str, fn, *args) -> list:
+    async def _fetch():
+        # curated_food makes a blocking Gemini SDK call; keep it off the event loop.
+        out = await asyncio.to_thread(fn, *args)
+        return out or None
+
+    key = (kind, *[tuple(a) if isinstance(a, list) else a for a in args])
+    return await _suggestion_cache.get_or_fetch(key, _fetch) or []
+
+
 async def _grounded_items(
     city_id: str, music_genre: str = "", chefs: Optional[list] = None, cuisines: Optional[list] = None
 ) -> list:
@@ -736,7 +760,9 @@ async def _grounded_items(
         # only MIN_FOOD_ITEMS-worth here reliably left the final count well
         # under it once both of those losses were accounted for.
         suggestion_limit = 16 if cuisines else 10
-        suggestions = await asyncio.to_thread(curated_food.suggest_venues, city_name, cuisines or [], suggestion_limit)
+        suggestions = await _cached_suggestions(
+            "food", curated_food.suggest_venues, city_name, sorted(cuisines or []), suggestion_limit
+        )
         grounded = await asyncio.gather(
             *(places.find_place(s["name"], city_name, country, s.get("area", "")) for s in suggestions)
         )
@@ -761,7 +787,7 @@ async def _grounded_items(
     bar_count = sum(1 for i in items if i["type"] == "bar")
     if places.configured() and curated_food.configured() and bar_count < MIN_BAR_ITEMS:
         existing_names = {i["name"].lower() for i in items}
-        bar_suggestions = await asyncio.to_thread(curated_food.suggest_bars, city_name, 10)
+        bar_suggestions = await _cached_suggestions("bars", curated_food.suggest_bars, city_name, 10)
         bar_grounded = await asyncio.gather(
             *(places.find_place(s["name"], city_name, country, s.get("area", "")) for s in bar_suggestions)
         )
@@ -785,7 +811,7 @@ async def _grounded_items(
     music_count = sum(1 for i in items if i["type"] == "music")
     if places.configured() and curated_food.configured() and music_count < MIN_MUSIC_ITEMS:
         existing_names = {i["name"].lower() for i in items}
-        music_suggestions = await asyncio.to_thread(curated_food.suggest_music_venues, city_name, music_genre, 10)
+        music_suggestions = await _cached_suggestions("music", curated_food.suggest_music_venues, city_name, music_genre, 10)
         music_grounded = await asyncio.gather(
             *(places.find_place(s["name"], city_name, country, s.get("area", "")) for s in music_suggestions)
         )
@@ -1589,7 +1615,7 @@ async def get_photo(ref: str, w: int = 400):
     if not result:
         raise HTTPException(status_code=404, detail="photo not found")
     content, content_type = result
-    return Response(content=content, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
+    return Response(content=content, media_type=content_type, headers={"Cache-Control": "public, max-age=604800, immutable"})
 
 
 @app.get("/api/cities")
