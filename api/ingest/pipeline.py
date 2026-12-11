@@ -267,7 +267,7 @@ async def ingest_article_via_chefs(url: str, city: str, source_label: str, count
 # the kind every prior world-list source was, stored as "food"; "bar" is a
 # genuinely different displayed category (see places.find_bars_venues and
 # ResultsFeed.jsx's Bars tab), not a food subtype.
-_TYPE_BY_KIND = {"restaurant": "food", "bar": "bar"}
+_TYPE_BY_KIND = {"restaurant": "food", "bar": "bar", "winery": "winery", "brewery": "brewery"}
 
 # Curated city name -> country, so a world-article candidate whose city
 # shares a name with one of this app's own curated CITIES (api/data.py)

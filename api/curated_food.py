@@ -54,6 +54,18 @@ class MusicVenueSuggestion(BaseModel):
     area: str = ""
 
 
+class WinerySuggestion(BaseModel):
+    name: str
+    why: str
+    area: str = ""
+
+
+class BrewerySuggestion(BaseModel):
+    name: str
+    why: str
+    area: str = ""
+
+
 class GenreGuess(BaseModel):
     genres: list[str]
 
@@ -251,6 +263,96 @@ def suggest_music_venues(city: str, genre: str = "", limit: int = 10) -> list:
         {"name": s.name, "why": s.why, "genre": s.genre, "area": s.area}
         for s in suggestions
         if s.name.strip()
+    ]
+
+
+def suggest_wineries(city: str, limit: int = 10) -> list:
+    """Same contract as suggest_bars, for wineries/wine bars — used in
+    main.py as a top-up alongside places.find_winery_venues' raw Places
+    category search, for a city with too few real winery picks.
+    """
+    if not configured():
+        return []
+
+    prompt = (
+        f"You are a well-traveled local wine guide for {city}. Suggest {limit} genuinely "
+        f"interesting, currently-operating wineries or wine bars there for a visitor — the kind "
+        f"a well-connected local would specifically recommend by name (a working winery with "
+        f"tastings, a serious wine bar, or a natural-wine spot), not generic category picks. A "
+        f"mix of well-loved local spots and a couple of buzzy newer places, not just the single "
+        f"most famous tourist stop. Only name real wineries/wine bars you are confident actually "
+        f"exist and are currently open — never invent a name. If you're not confident {city} has "
+        f"{limit} such places, return fewer rather than guessing or padding. Give each one's "
+        f"full, most commonly used business name — not a nickname or shortened version of it — "
+        f"since this name is used to look the place up afterward. For each, also provide a "
+        f"one-sentence reason it's worth visiting, and, only if you know it and especially if "
+        f"the name alone could refer to more than one location, the specific neighborhood or "
+        f"district it's in — otherwise leave that field empty rather than guessing."
+    )
+    try:
+        response = _get_client().models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=list[WinerySuggestion],
+            ),
+        )
+    except Exception as exc:
+        log.warning("curated_food winery suggestion request failed for %r: %s", city, exc)
+        return []
+
+    suggestions = response.parsed
+    if suggestions is None:
+        log.warning("curated_food winery response didn't parse against the schema: %r", response.text)
+        return []
+    return [
+        {"name": s.name, "why": s.why, "area": s.area} for s in suggestions if s.name.strip()
+    ]
+
+
+def suggest_breweries(city: str, limit: int = 10) -> list:
+    """Same contract as suggest_wineries, for breweries/taprooms — used in
+    main.py as a top-up alongside places.find_brewery_venues' raw Places
+    category search, for a city with too few real brewery picks.
+    """
+    if not configured():
+        return []
+
+    prompt = (
+        f"You are a well-traveled local beer guide for {city}. Suggest {limit} genuinely "
+        f"interesting, currently-operating breweries or taprooms there for a visitor — the kind "
+        f"a well-connected local would specifically recommend by name (a working brewery with "
+        f"tastings, a serious taproom, or a notable beer bar), not generic category picks. A "
+        f"mix of well-loved local spots and a couple of buzzy newer places, not just the single "
+        f"most famous tourist stop. Only name real breweries/taprooms you are confident actually "
+        f"exist and are currently open — never invent a name. If you're not confident {city} has "
+        f"{limit} such places, return fewer rather than guessing or padding. Give each one's "
+        f"full, most commonly used business name — not a nickname or shortened version of it — "
+        f"since this name is used to look the place up afterward. For each, also provide a "
+        f"one-sentence reason it's worth visiting, and, only if you know it and especially if "
+        f"the name alone could refer to more than one location, the specific neighborhood or "
+        f"district it's in — otherwise leave that field empty rather than guessing."
+    )
+    try:
+        response = _get_client().models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=list[BrewerySuggestion],
+            ),
+        )
+    except Exception as exc:
+        log.warning("curated_food brewery suggestion request failed for %r: %s", city, exc)
+        return []
+
+    suggestions = response.parsed
+    if suggestions is None:
+        log.warning("curated_food brewery response didn't parse against the schema: %r", response.text)
+        return []
+    return [
+        {"name": s.name, "why": s.why, "area": s.area} for s in suggestions if s.name.strip()
     ]
 
 

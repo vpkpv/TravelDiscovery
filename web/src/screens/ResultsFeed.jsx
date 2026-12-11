@@ -25,6 +25,20 @@ function BarIcon({ color = theme.white }) {
     </svg>
   );
 }
+function WineryIcon({ color = theme.white }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M7 3h10l-1 7a4 4 0 01-8 0z" /><path d="M12 14v7M8 21h8" />
+    </svg>
+  );
+}
+function BreweryIcon({ color = theme.white }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 9h10v10a2 2 0 01-2 2H7a2 2 0 01-2-2z" /><path d="M15 11h2a2 2 0 012 2v2a2 2 0 01-2 2h-2M8 9V5a2 2 0 012-2 2 2 0 012 2v1" />
+    </svg>
+  );
+}
 
 // Opens the venue in Google Maps by name + its Places-verified address —
 // works for every item regardless of type (ingested venues don't carry a
@@ -118,10 +132,12 @@ function bookingProvider(item, country) {
 function ResultCard({ item, saved, onToggleSave, onDismiss, country }) {
   const isFood = item.type === 'food';
   const isBar = item.type === 'bar';
+  const isWinery = item.type === 'winery';
+  const isBrewery = item.type === 'brewery';
   const [photoFailed, setPhotoFailed] = useState(false);
   const showPhoto = item.photo_ref && !photoFailed;
-  const accent = isFood ? theme.accentFood : isBar ? theme.accentBar : theme.accentMusic;
-  const accentSoft = isFood ? theme.accentFoodSoft : isBar ? theme.accentBarSoft : theme.accentMusicSoft;
+  const accent = isFood ? theme.accentFood : isBar ? theme.accentBar : isWinery ? theme.accentWinery : isBrewery ? theme.accentBrewery : theme.accentMusic;
+  const accentSoft = isFood ? theme.accentFoodSoft : isBar ? theme.accentBarSoft : isWinery ? theme.accentWinerySoft : isBrewery ? theme.accentBrewerySoft : theme.accentMusicSoft;
   return (
     <div
       onClick={() => openExternal(mapsUrl(item))}
@@ -146,7 +162,7 @@ function ResultCard({ item, saved, onToggleSave, onDismiss, country }) {
             background: `linear-gradient(135deg, ${accentSoft}, ${accent})`,
           }}
         >
-          {isFood ? <FoodIcon /> : isBar ? <BarIcon /> : <MusicIcon />}
+          {isFood ? <FoodIcon /> : isBar ? <BarIcon /> : isWinery ? <WineryIcon /> : isBrewery ? <BreweryIcon /> : <MusicIcon />}
         </div>
       )}
       <div style={{ flex: 1, minWidth: 0 }}>
@@ -192,7 +208,7 @@ function ResultCard({ item, saved, onToggleSave, onDismiss, country }) {
           <div style={{ fontSize: 13.5, color: theme.textMuted, marginTop: 4 }}>{item.meta}</div>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 13 }}>
-          {isFood || isBar ? (
+          {isFood || isBar || isWinery || isBrewery ? (
             <>
               <svg width="13" height="13" viewBox="0 0 24 24" fill={accent} stroke="none"><path d="M12 2l2.9 6.4 6.9.8-5.1 4.8 1.4 6.9L12 17.7l-6.1 3.2 1.4-6.9-5.1-4.8 6.9-.8z" /></svg>
               <span style={{ fontWeight: 500 }}>{item.rating}</span>
@@ -527,7 +543,7 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
 
   const rollSurprise = (seed) => {
     api.surprise({ city: citySlug, seed, musicGenre, chefs: favoriteChefs, cuisines }).then((d) => {
-      const outro = pickFrom(d.items.some((i) => i.type === 'bar') ? SURPRISE_OUTROS_BAR : SURPRISE_OUTROS_FOOD);
+      const outro = pickFrom(d.items.some((i) => ['bar', 'winery', 'brewery'].includes(i.type)) ? SURPRISE_OUTROS_BAR : SURPRISE_OUTROS_FOOD);
       setSurprise({ items: d.items, seed, outro });
     });
   };
@@ -581,18 +597,18 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
 
         {!surprise ? (
           <div style={{ display: 'flex', gap: 8, marginTop: 18, alignItems: 'center', flexWrap: 'wrap' }}>
-            {['all', 'food', 'music', 'bar'].map((f) => (
+            {['all', 'food', 'music', 'bar', 'winery', 'brewery'].map((f) => (
               <div
                 key={f}
                 onClick={() => setFilter(f)}
                 style={{
                   padding: '9px 14px', borderRadius: 14, fontSize: 13, fontWeight: 700, cursor: 'pointer',
-                  background: filter === f ? (f === 'food' ? `linear-gradient(135deg, ${theme.accentFood}, ${theme.berry})` : f === 'music' ? theme.accentMusic : f === 'bar' ? theme.accentBar : theme.text) : theme.card,
+                  background: filter === f ? (f === 'food' ? `linear-gradient(135deg, ${theme.accentFood}, ${theme.berry})` : f === 'music' ? theme.accentMusic : f === 'bar' ? theme.accentBar : f === 'winery' ? theme.accentWinery : f === 'brewery' ? theme.accentBrewery : theme.text) : theme.card,
                   color: filter === f ? theme.white : theme.text,
                   border: filter === f ? 'none' : `1px solid ${theme.border}`,
                 }}
               >
-                {f === 'bar' ? 'Bars' : f === 'all' ? 'All' : f === 'food' ? 'Food' : 'Music'}
+                {f === 'bar' ? 'Bars' : f === 'winery' ? 'Wineries' : f === 'brewery' ? 'Breweries' : f === 'all' ? 'All' : f === 'food' ? 'Food' : 'Music'}
               </div>
             ))}
             <div
@@ -653,6 +669,10 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
                 ? `No food picks yet for ${city.name}.`
                 : filter === 'bar'
                 ? `No bar picks yet for ${city.name}.`
+                : filter === 'winery'
+                ? `No winery picks yet for ${city.name}.`
+                : filter === 'brewery'
+                ? `No brewery picks yet for ${city.name}.`
                 : `No picks yet for ${city.name}.`}
             </div>
             <div style={{ marginTop: 4, fontStyle: 'italic' }}>{emptyAside}</div>

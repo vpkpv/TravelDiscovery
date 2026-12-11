@@ -133,6 +133,8 @@ _music_cache = _TTLCache(GROUNDING_TTL, namespace="music")
 _restaurant_search_cache = _TTLCache(GROUNDING_TTL, namespace="restaurant")
 _geocode_cache = _TTLCache(GROUNDING_TTL, namespace="geocode")
 _bar_cache = _TTLCache(GROUNDING_TTL, namespace="bars")
+_winery_cache = _TTLCache(GROUNDING_TTL, namespace="wineries")
+_brewery_cache = _TTLCache(GROUNDING_TTL, namespace="breweries")
 _city_photo_cache = _TTLCache(PHOTO_TTL, namespace="city_photo")
 # Photo bytes: the in-memory tier stays capped (real image payloads), while
 # Firestore keeps every one — the docstring on photo_media explains why
@@ -610,6 +612,96 @@ async def _fetch_bar_venues(city: str, country: str) -> Optional[list]:
     data = await _post(
         "places:searchText",
         {"textQuery": f"best bars and speakeasies in {city}", "languageCode": "en"},
+        field_mask="places.id,places.formattedAddress,places.rating,places.businessStatus,places.displayName,places.photos,places.location",
+    )
+    if data is None:
+        return None
+
+    out = []
+    for place in data.get("places", []):
+        if place.get("businessStatus") in CLOSED_STATUSES:
+            continue
+        name = place.get("displayName", {}).get("text", "")
+        if not name:
+            continue
+        if not _in_target_country(place.get("formattedAddress", ""), country):
+            continue
+        location = place.get("location") or {}
+        out.append({
+            "place_id": place.get("id"),
+            "name": name,
+            "addr": place.get("formattedAddress", ""),
+            "rating": place.get("rating"),
+            "photo_ref": _first_photo_ref(place),
+            "lat": location.get("latitude"),
+            "lng": location.get("longitude"),
+        })
+    return out
+
+
+async def find_winery_venues(city: str, limit: int = 8, country: str = "") -> list:
+    """Real, Places-sourced wineries/wine bars for a city — same mechanism
+    as find_bars_venues (no ingest content pipeline for this category
+    either), see that function's docstring for the `limit`/`country`
+    reasoning, which applies identically here.
+    """
+    if not configured():
+        return []
+    key = (_normalize(city), _normalize(country))
+    result = await _winery_cache.get_or_fetch(key, lambda: _fetch_winery_venues(city, country))
+    return (result or [])[:limit]
+
+
+async def _fetch_winery_venues(city: str, country: str) -> Optional[list]:
+    # Same shape as _fetch_bar_venues — see its comments for why location
+    # is requested and why results aren't truncated here.
+    data = await _post(
+        "places:searchText",
+        {"textQuery": f"best wineries and wine bars in {city}", "languageCode": "en"},
+        field_mask="places.id,places.formattedAddress,places.rating,places.businessStatus,places.displayName,places.photos,places.location",
+    )
+    if data is None:
+        return None
+
+    out = []
+    for place in data.get("places", []):
+        if place.get("businessStatus") in CLOSED_STATUSES:
+            continue
+        name = place.get("displayName", {}).get("text", "")
+        if not name:
+            continue
+        if not _in_target_country(place.get("formattedAddress", ""), country):
+            continue
+        location = place.get("location") or {}
+        out.append({
+            "place_id": place.get("id"),
+            "name": name,
+            "addr": place.get("formattedAddress", ""),
+            "rating": place.get("rating"),
+            "photo_ref": _first_photo_ref(place),
+            "lat": location.get("latitude"),
+            "lng": location.get("longitude"),
+        })
+    return out
+
+
+async def find_brewery_venues(city: str, limit: int = 8, country: str = "") -> list:
+    """Real, Places-sourced breweries/taprooms for a city — same mechanism
+    as find_bars_venues/find_winery_venues (no ingest content pipeline for
+    this category either).
+    """
+    if not configured():
+        return []
+    key = (_normalize(city), _normalize(country))
+    result = await _brewery_cache.get_or_fetch(key, lambda: _fetch_brewery_venues(city, country))
+    return (result or [])[:limit]
+
+
+async def _fetch_brewery_venues(city: str, country: str) -> Optional[list]:
+    # Same shape as _fetch_bar_venues/_fetch_winery_venues.
+    data = await _post(
+        "places:searchText",
+        {"textQuery": f"best breweries and taprooms in {city}", "languageCode": "en"},
         field_mask="places.id,places.formattedAddress,places.rating,places.businessStatus,places.displayName,places.photos,places.location",
     )
     if data is None:

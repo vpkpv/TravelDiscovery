@@ -209,6 +209,8 @@ Article:
 _VENUE_KIND_WORDS = {
     "restaurant": {"singular": "restaurant", "plural": "restaurants", "plural_title": "Restaurants"},
     "bar": {"singular": "bar", "plural": "bars", "plural_title": "Bars"},
+    "winery": {"singular": "winery", "plural": "wineries", "plural_title": "Wineries"},
+    "brewery": {"singular": "brewery", "plural": "breweries", "plural_title": "Breweries"},
 }
 
 WORLD_ARTICLE_PROMPT_TEMPLATE = """You are extracting a ranked or curated list of top {venue_plural} \

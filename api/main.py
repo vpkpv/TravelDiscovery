@@ -52,6 +52,12 @@ MIN_BAR_ITEMS = 5
 # suggest_music_venues' named, insider-feeling picks.
 MIN_MUSIC_ITEMS = 5
 
+# Same idea, for wineries/wine bars and breweries/taprooms — neither has an
+# ingest content pipeline either, so each gets the same two-layer treatment
+# (raw Places category search, then a curated_food top-up below this count).
+MIN_WINERY_ITEMS = 5
+MIN_BREWERY_ITEMS = 5
+
 # Serve-time backstop for an ingested item's place_verified=True, which
 # ingest/pipeline.py otherwise only re-checks when the ingest job itself
 # runs again (see its own GROUNDING_REFRESH_DAYS, 30 days by default). If
@@ -553,6 +559,14 @@ async def _cached_suggest_music_venues(city_name: str, genre: str, limit: int) -
     return await _cached_suggestions("music", curated_food.suggest_music_venues, city_name, genre, limit)
 
 
+async def _cached_suggest_wineries(city_name: str, limit: int) -> list:
+    return await _cached_suggestions("wineries", curated_food.suggest_wineries, city_name, limit)
+
+
+async def _cached_suggest_breweries(city_name: str, limit: int) -> list:
+    return await _cached_suggestions("breweries", curated_food.suggest_breweries, city_name, limit)
+
+
 async def _noop():
     return []
 
@@ -694,11 +708,15 @@ async def _grounded_items(
     country = await _city_country(city_id)
     want_music = places.configured() and not any(i["type"] == "music" for i in items)
     want_bars = places.configured() and not any(i["type"] == "bar" for i in items)
+    want_wineries = places.configured() and not any(i["type"] == "winery" for i in items)
+    want_breweries = places.configured() and not any(i["type"] == "brewery" for i in items)
     want_chefs = places.configured() and bool(chefs)
 
-    music_venues, bars, chef_venues = await asyncio.gather(
+    music_venues, bars, wineries, breweries, chef_venues = await asyncio.gather(
         places.find_music_venues(city_name, music_genre, country=country) if want_music else _noop(),
         places.find_bars_venues(city_name, country=country) if want_bars else _noop(),
+        places.find_winery_venues(city_name, country=country) if want_wineries else _noop(),
+        places.find_brewery_venues(city_name, country=country) if want_breweries else _noop(),
         places.find_chef_venues(city_name, chefs, country=country) if want_chefs else _noop(),
     )
 
@@ -740,6 +758,42 @@ async def _grounded_items(
                 **({"lat": b["lat"], "lng": b["lng"]} if b.get("lat") is not None and b.get("lng") is not None else {}),
             }
             for i, b in enumerate(bars)
+        ]
+
+    # Wineries/wine bars — same live-Places top-up as bars above.
+    if wineries:
+        items = items + [
+            {
+                "id": w["place_id"] or f"places-winery-{city_id}-{i}",
+                "type": "winery",
+                "name": w["name"],
+                "meta": "Winery",
+                "addr": w["addr"],
+                "rating": w["rating"],
+                "why": f"A real, Google-verified winery/wine bar pick in {city_name}",
+                "place_verified": True,
+                **({"photo_ref": w["photo_ref"]} if w.get("photo_ref") else {}),
+                **({"lat": w["lat"], "lng": w["lng"]} if w.get("lat") is not None and w.get("lng") is not None else {}),
+            }
+            for i, w in enumerate(wineries)
+        ]
+
+    # Breweries/taprooms — same live-Places top-up as bars/wineries above.
+    if breweries:
+        items = items + [
+            {
+                "id": b["place_id"] or f"places-brewery-{city_id}-{i}",
+                "type": "brewery",
+                "name": b["name"],
+                "meta": "Brewery",
+                "addr": b["addr"],
+                "rating": b["rating"],
+                "why": f"A real, Google-verified brewery/taproom pick in {city_name}",
+                "place_verified": True,
+                **({"photo_ref": b["photo_ref"]} if b.get("photo_ref") else {}),
+                **({"lat": b["lat"], "lng": b["lng"]} if b.get("lat") is not None and b.get("lng") is not None else {}),
+            }
+            for i, b in enumerate(breweries)
         ]
 
     if chef_venues:
@@ -828,6 +882,8 @@ async def _grounded_items(
     # still happens below, in the same food -> bar -> music order as before.
     bar_count = sum(1 for i in items if i["type"] == "bar")
     music_count = sum(1 for i in items if i["type"] == "music")
+    winery_count = sum(1 for i in items if i["type"] == "winery")
+    brewery_count = sum(1 for i in items if i["type"] == "brewery")
     can_top_up = places.configured() and curated_food.configured()
     # Ask for more than MIN_FOOD_ITEMS when a cuisine filter is active: the
     # filter below only keeps suggestions genuinely tagged with a wanted
@@ -835,7 +891,7 @@ async def _grounded_items(
     # MIN_FOOD_ITEMS-worth here reliably left the final count well under it
     # once both of those losses were accounted for.
     suggestion_limit = 16 if cuisines else 10
-    food_new, bar_new, music_new = await asyncio.gather(
+    food_new, bar_new, music_new, winery_new, brewery_new = await asyncio.gather(
         _llm_top_up(
             "food", city_id, city_name, country, _cached_suggest_venues, city_name, tuple(cuisines or []), suggestion_limit
         ) if can_top_up and food_count < MIN_FOOD_ITEMS else _noop(),
@@ -845,8 +901,14 @@ async def _grounded_items(
         _llm_top_up(
             "music", city_id, city_name, country, _cached_suggest_music_venues, city_name, music_genre, 10
         ) if can_top_up and music_count < MIN_MUSIC_ITEMS else _noop(),
+        _llm_top_up(
+            "winery", city_id, city_name, country, _cached_suggest_wineries, city_name, 10
+        ) if can_top_up and winery_count < MIN_WINERY_ITEMS else _noop(),
+        _llm_top_up(
+            "brewery", city_id, city_name, country, _cached_suggest_breweries, city_name, 10
+        ) if can_top_up and brewery_count < MIN_BREWERY_ITEMS else _noop(),
     )
-    for new_items in (food_new, bar_new, music_new):
+    for new_items in (food_new, bar_new, music_new, winery_new, brewery_new):
         existing_names = {i["name"].lower() for i in items}
         items = items + [i for i in new_items if i["name"].lower() not in existing_names]
 
@@ -951,7 +1013,7 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
-_DISTANCE_RANKED_TYPES = {"food", "bar"}
+_DISTANCE_RANKED_TYPES = {"food", "bar", "winery", "brewery"}
 
 
 async def _rank_by_trip_distance(items: list, trip_id: str, uid: str) -> list:
@@ -1826,7 +1888,7 @@ async def get_results(
     # the filter below so "food only" and "all" both reflect the same order.
     if trip_id and auth.configured():
         items = await _rank_by_trip_distance(items, trip_id, user["uid"])
-    if filter in ("food", "music", "bar"):
+    if filter in ("food", "music", "bar", "winery", "brewery"):
         items = [i for i in items if i["type"] == filter]
     # Logged only on filter == "all" — ResultsFeed's own default/landing
     # fetch for a city — so switching between the filter chips on a city
