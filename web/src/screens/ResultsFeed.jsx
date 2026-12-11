@@ -438,7 +438,7 @@ function sortItems(list, sort) {
   return [...list].sort((a, b) => withKey(a) - withKey(b));
 }
 
-export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisines = [], trip = null, onOpenSettings }) {
+export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisines = [], trip = null, onOpenSettings, onOpenDiary }) {
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('recommended');
   const [items, setItems] = useState([]);
@@ -583,13 +583,23 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
               </div>
             </div>
           )}
-          <div
-            onClick={onOpenSettings}
-            style={{ width: 42, height: 42, borderRadius: 14, background: theme.card, border: `1px solid ${theme.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: theme.shadowButton }}
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={theme.text} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
-            </svg>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <div
+              onClick={onOpenDiary}
+              style={{ width: 42, height: 42, borderRadius: 14, background: theme.card, border: `1px solid ${theme.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: theme.shadowButton }}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={theme.text} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15Z" />
+              </svg>
+            </div>
+            <div
+              onClick={onOpenSettings}
+              style={{ width: 42, height: 42, borderRadius: 14, background: theme.card, border: `1px solid ${theme.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: theme.shadowButton }}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={theme.text} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+              </svg>
+            </div>
           </div>
         </div>
 

@@ -63,6 +63,14 @@ export const api = {
   getSaved: () => get('/api/saved'),
   saveItem: (id, item) => put(`/api/saved/${encodeURIComponent(id)}`, { item }),
   deleteItem: (id) => del(`/api/saved/${encodeURIComponent(id)}`),
+  // A log of places this account has actually been to (see api/main.py's
+  // /api/diary) — distinct from getSaved (planning) and getDismissed (not
+  // interested). Keyed by a server-generated entry_id, not the venue's own
+  // item_id, since a revisit is its own separate entry.
+  getDiary: () => get('/api/diary'),
+  addDiaryEntry: (entry) => post('/api/diary', { entry }),
+  editDiaryEntry: (entryId, entry) => put(`/api/diary/${encodeURIComponent(entryId)}`, { entry }),
+  deleteDiaryEntry: (entryId) => del(`/api/diary/${encodeURIComponent(entryId)}`),
   // Not wanted, ever — hidden from this account's results everywhere (see
   // api/main.py's /api/dismissed and the dismissed_picks filter it applies
   // inside get_results/get_surprise), not just removed from the current list.

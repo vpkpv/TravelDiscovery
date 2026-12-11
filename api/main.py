@@ -1277,6 +1277,72 @@ def unsave_item(item_id: str, user: dict = Depends(auth.current_user)):
     return {"ok": True}
 
 
+class DiaryEntryBody(BaseModel):
+    entry: dict
+
+
+@app.get("/api/diary")
+def get_diary(user: dict = Depends(auth.current_user)):
+    """A log of places this account has actually been to — distinct from
+    saved_picks (planning/wishlist) and dismissed_picks (not interested).
+    Same single-doc-with-a-map shape as saved_picks, but keyed by an
+    auto-generated entry_id rather than the venue's own item_id: unlike a
+    save (one state per venue), a diary needs to support revisiting the
+    same place more than once, each visit its own entry. `entry` itself is
+    a loose dict (name/city/addr/type/visited_at/rating/notes/photo_ref,
+    plus an optional `purchases` list of {name, price, quantity} for
+    something like a winery tasting or wine-club order) — same
+    intentionally-unvalidated shape as SavedItemBody's `item`, since this
+    is account-owned data the backend only stores and returns, never
+    reasons about.
+    """
+    if not auth.configured():
+        raise HTTPException(status_code=404, detail="auth not enabled")
+    doc = auth.firestore_client().collection("diary_entries").document(user["uid"]).get()
+    return {"items": doc.to_dict().get("items", {}) if doc.exists else {}}
+
+
+@app.post("/api/diary")
+def add_diary_entry(body: DiaryEntryBody, user: dict = Depends(auth.current_user)):
+    """Adds one new diary entry with a fresh entry_id — never overwrites an
+    existing one (that's what PUT /api/diary/{entry_id} is for), so logging
+    a second visit to the same place is just another entry, not a
+    collision.
+    """
+    if not auth.configured():
+        raise HTTPException(status_code=404, detail="auth not enabled")
+    entry_id = secrets.token_urlsafe(8)
+    ref = auth.firestore_client().collection("diary_entries").document(user["uid"])
+    ref.set({"items": {entry_id: body.entry}}, merge=True)
+    auth.log_event(user["uid"], user["email"], "diary_add", detail=body.entry.get("name", entry_id))
+    return {"ok": True, "entry_id": entry_id}
+
+
+@app.put("/api/diary/{entry_id}")
+def edit_diary_entry(entry_id: str, body: DiaryEntryBody, user: dict = Depends(auth.current_user)):
+    """Replaces one existing entry in place (editing a rating/notes/
+    purchases after the fact) — same merge=True upsert shape as
+    /api/saved/{item_id}, scoped to this one key.
+    """
+    if not auth.configured():
+        raise HTTPException(status_code=404, detail="auth not enabled")
+    ref = auth.firestore_client().collection("diary_entries").document(user["uid"])
+    ref.set({"items": {entry_id: body.entry}}, merge=True)
+    return {"ok": True}
+
+
+@app.delete("/api/diary/{entry_id}")
+def delete_diary_entry(entry_id: str, user: dict = Depends(auth.current_user)):
+    if not auth.configured():
+        raise HTTPException(status_code=404, detail="auth not enabled")
+    ref = auth.firestore_client().collection("diary_entries").document(user["uid"])
+    try:
+        ref.update({f"items.{entry_id}": firestore.DELETE_FIELD})
+    except Exception:
+        pass  # nothing to delete (no doc yet) — same end state either way
+    return {"ok": True}
+
+
 def _dismissed_ids(uid: str) -> set:
     doc = auth.firestore_client().collection("dismissed_picks").document(uid).get()
     return set(doc.to_dict().get("ids", {}).keys()) if doc.exists else set()

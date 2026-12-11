@@ -116,10 +116,10 @@ def cmd_preapprove(args):
 
 def cmd_usage(args):
     """Per-user activity summary from main.py's auth.log_event calls
-    (sign_in, view_city, save, booking_click — see those call sites).
-    Sorted by total activity, most active first, so "who's actually
-    using this" is the first thing you see rather than alphabetical by
-    email.
+    (sign_in, view_city, save, booking_click, diary_add — see those call
+    sites). Sorted by total activity, most active first, so "who's
+    actually using this" is the first thing you see rather than
+    alphabetical by email.
     """
     rows = auth.usage_summary(args.email or "")
     if args.email and not rows:
@@ -130,7 +130,8 @@ def cmd_usage(args):
         return
     for r in rows:
         print(f"  {r['email']}: {r['sign_ins']} sign-ins, {len(r['cities'])} cities browsed, {r['saves']} saves, "
-              f"{r['booking_clicks']} booking clicks  (last active: {_fmt(r['last_active'])})")
+              f"{r['booking_clicks']} booking clicks, {r['diary_entries']} diary entries  "
+              f"(last active: {_fmt(r['last_active'])})")
         if args.cities and r["cities"]:
             print(f"      cities: {', '.join(r['cities'])}")
 

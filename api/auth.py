@@ -427,13 +427,17 @@ def usage_summary(email: str = "") -> list:
         cities = sorted({e["detail"] for e in events if e.get("type") == "view_city" and e.get("detail")})
         saves = sum(1 for e in events if e.get("type") == "save")
         clicks = sum(1 for e in events if e.get("type") == "booking_click")
+        diary_entries = sum(1 for e in events if e.get("type") == "diary_add")
         rows.append({
             "uid": uid,
             "email": info.get("email") or f"(uid={uid})",
             "sign_ins": sign_ins, "cities": cities, "saves": saves,
-            "booking_clicks": clicks, "last_active": info.get("last_active"),
+            "booking_clicks": clicks, "diary_entries": diary_entries, "last_active": info.get("last_active"),
         })
-    rows.sort(key=lambda r: r["sign_ins"] + len(r["cities"]) + r["saves"] + r["booking_clicks"], reverse=True)
+    rows.sort(
+        key=lambda r: r["sign_ins"] + len(r["cities"]) + r["saves"] + r["booking_clicks"] + r["diary_entries"],
+        reverse=True,
+    )
     return rows
 
 

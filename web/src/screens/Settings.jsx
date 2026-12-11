@@ -8,7 +8,7 @@ import { Chip } from '../components/Chip.jsx';
 // direct access to fields that were previously only ever set once during
 // onboarding and never revisitable, despite Welcome.jsx's copy claiming
 // "you can switch methods later in Settings" (aspirational until now).
-export function Settings({ state, onChange, onDone }) {
+export function Settings({ state, onChange, onDone, onOpenDiary }) {
   const [cuisineOptions, setCuisineOptions] = useState([]);
   const [genreOptions, setGenreOptions] = useState([]);
   const [chefDraft, setChefDraft] = useState('');
@@ -68,7 +68,18 @@ export function Settings({ state, onChange, onDone }) {
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '0 24px 32px' }}>
-        <div style={{ ...sectionLabelStyle, marginTop: 20 }}>Cuisines</div>
+        <div
+          onClick={onOpenDiary}
+          style={{
+            marginTop: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
+            background: theme.card, border: `1px solid ${theme.border}`, borderRadius: 16, padding: '14px 16px',
+          }}
+        >
+          <span style={{ fontWeight: 600, fontSize: 15 }}>My diary</span>
+          <span style={{ color: theme.textFaint, fontSize: 18 }}>›</span>
+        </div>
+
+        <div style={sectionLabelStyle}>Cuisines</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
           {cuisineOptions.map((c) => (
             <Chip key={c} label={c} selected={state.cuisines.includes(c)} onClick={() => toggleCuisine(c)} />

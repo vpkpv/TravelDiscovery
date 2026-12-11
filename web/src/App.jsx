@@ -9,6 +9,7 @@ import { TripSetup } from './screens/TripSetup.jsx';
 import { ResultsFeed } from './screens/ResultsFeed.jsx';
 import { SpotifyConfirm } from './screens/SpotifyConfirm.jsx';
 import { Settings } from './screens/Settings.jsx';
+import { Diary } from './screens/Diary.jsx';
 import { Recap } from './screens/Recap.jsx';
 import { api, spotifyLoginUrl } from './api.js';
 import * as fb from './firebase.js';
@@ -67,6 +68,15 @@ function landReturningUser(s) {
 // whichever opened it. Results needs a city, so fall back to Recap.
 function settingsReturnStep(s) {
   if (s.settingsReturn === 'results' && s.city) return 'results';
+  return hasSavedTaste(s) ? 'recap' : 'welcome';
+}
+
+// Diary is reachable from Results directly, or via Settings — Done there
+// returns to whichever one opened it (Settings itself if that's where it
+// was opened from, since diary is just a sub-screen of Settings in that case).
+function diaryReturnStep(s) {
+  if (s.diaryReturn === 'settings') return 'settings';
+  if (s.diaryReturn === 'results' && s.city) return 'results';
   return hasSavedTaste(s) ? 'recap' : 'welcome';
 }
 
@@ -376,12 +386,24 @@ export default function App() {
           cuisines={state.cuisines}
           trip={state.trip}
           onOpenSettings={() => set({ step: 'settings', settingsReturn: 'results' })}
+          onOpenDiary={() => set({ step: 'diary', diaryReturn: 'results' })}
         />
       );
       break;
 
     case 'settings':
-      screen = <Settings state={state} onChange={set} onDone={() => set({ step: settingsReturnStep(state) })} />;
+      screen = (
+        <Settings
+          state={state}
+          onChange={set}
+          onDone={() => set({ step: settingsReturnStep(state) })}
+          onOpenDiary={() => set({ step: 'diary', diaryReturn: 'settings' })}
+        />
+      );
+      break;
+
+    case 'diary':
+      screen = <Diary onDone={() => set({ step: diaryReturnStep(state) })} />;
       break;
 
     default:
@@ -406,6 +428,7 @@ export default function App() {
             else if (state.step === 'spotify-confirm') set({ step: 'welcome' });
             else if (state.step === 'genres') set({ step: 'welcome' });
             else if (state.step === 'settings') set({ step: settingsReturnStep(state) });
+            else if (state.step === 'diary') set({ step: diaryReturnStep(state) });
           }}
           style={{ position: 'absolute', zIndex: 10, margin: '16px 0 0 16px', cursor: 'pointer', opacity: 0.5, fontSize: 13 }}
         >

@@ -1,0 +1,227 @@
+import { useEffect, useState } from 'react';
+import { theme } from '../theme.js';
+import { api } from '../api.js';
+
+// A log of places this account has actually been to — distinct from Saved
+// (planning) and the in-feed Dismiss — see api/main.py's /api/diary. Each
+// entry is its own id (not keyed by venue), so a revisit is just another
+// entry, not an overwrite. `purchases` (optional, per entry) covers
+// something like a winery tasting or wine-club order — a list of
+// {name, price, quantity} rows — not just a plain restaurant visit.
+export function Diary({ onDone }) {
+  const [entries, setEntries] = useState(null); // null = still loading
+  const [error, setError] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [city, setCity] = useState('');
+  const [visitedAt, setVisitedAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [rating, setRating] = useState(0);
+  const [notes, setNotes] = useState('');
+  const [purchases, setPurchases] = useState([]); // [{name, price, quantity}]
+
+  useEffect(() => {
+    api.getDiary()
+      .then((d) => setEntries(Object.entries(d.items || {}).map(([id, entry]) => ({ id, ...entry }))))
+      .catch(() => setError("Couldn't load your diary — check your connection."));
+  }, []);
+
+  const sorted = (entries || []).slice().sort((a, b) => (b.visited_at || '').localeCompare(a.visited_at || ''));
+
+  const addPurchaseRow = () => setPurchases([...purchases, { name: '', price: '', quantity: 1 }]);
+  const updatePurchase = (i, patch) =>
+    setPurchases(purchases.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
+  const removePurchase = (i) => setPurchases(purchases.filter((_, idx) => idx !== i));
+
+  const resetForm = () => {
+    setName('');
+    setCity('');
+    setVisitedAt(new Date().toISOString().slice(0, 10));
+    setRating(0);
+    setNotes('');
+    setPurchases([]);
+    setAdding(false);
+  };
+
+  const submit = async () => {
+    const trimmedName = name.trim();
+    if (!trimmedName) return;
+    const entry = {
+      name: trimmedName,
+      city: city.trim(),
+      visited_at: visitedAt,
+      rating: rating || null,
+      notes: notes.trim(),
+      purchases: purchases
+        .map((p) => ({ name: p.name.trim(), price: p.price === '' ? null : Number(p.price), quantity: Number(p.quantity) || 1 }))
+        .filter((p) => p.name),
+    };
+    try {
+      const { entry_id } = await api.addDiaryEntry(entry);
+      setEntries([...(entries || []), { id: entry_id, ...entry }]);
+      resetForm();
+    } catch {
+      setError("Couldn't save that entry — check your connection and try again.");
+    }
+  };
+
+  const removeEntry = async (id) => {
+    setEntries((entries || []).filter((e) => e.id !== id));
+    try {
+      await api.deleteDiaryEntry(id);
+    } catch {
+      // Best-effort — a failed delete just means it reappears on next load,
+      // same tolerance as the optimistic-remove pattern elsewhere in the app.
+    }
+  };
+
+  const sectionLabelStyle = { fontSize: 13, letterSpacing: '0.06em', color: theme.textFaint, textTransform: 'uppercase', margin: '20px 0 10px' };
+  const inputStyle = {
+    width: '100%', border: `1px solid ${theme.border}`, borderRadius: 12, padding: '10px 14px',
+    fontSize: 15, color: theme.text, outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit',
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+      <div style={{ padding: '48px 24px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ fontFamily: theme.fontDisplay, fontWeight: 600, fontSize: 28 }}>My Diary</div>
+        <div onClick={onDone} style={{ cursor: 'pointer', fontSize: 14, fontWeight: 600, color: theme.text }}>Done</div>
+      </div>
+
+      <div style={{ flex: 1, overflowY: 'auto', padding: '0 24px 32px' }}>
+        {error && <div style={{ fontSize: 13, color: theme.accentFood, marginTop: 16 }}>{error}</div>}
+
+        {!adding ? (
+          <div
+            onClick={() => setAdding(true)}
+            style={{
+              marginTop: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              border: `1.5px dashed ${theme.border}`, borderRadius: 16, padding: '14px', cursor: 'pointer',
+              color: theme.textMuted, fontWeight: 600, fontSize: 14.5,
+            }}
+          >
+            + Log a visit
+          </div>
+        ) : (
+          <div style={{ marginTop: 20, background: theme.card, border: `1px solid ${theme.border}`, borderRadius: 16, padding: 16, boxShadow: theme.shadowCard }}>
+            <div style={sectionLabelStyle}>Where</div>
+            <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="Restaurant, winery, bar..." />
+            <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
+              <input style={inputStyle} value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" />
+              <input style={{ ...inputStyle, maxWidth: 160 }} type="date" value={visitedAt} onChange={(e) => setVisitedAt(e.target.value)} />
+            </div>
+
+            <div style={sectionLabelStyle}>Your rating</div>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <svg
+                  key={n}
+                  onClick={() => setRating(rating === n ? 0 : n)}
+                  width="26" height="26" viewBox="0 0 24 24"
+                  fill={n <= rating ? theme.badgeGold : 'none'}
+                  stroke={n <= rating ? theme.badgeGold : theme.textFaint}
+                  strokeWidth="1.6" style={{ cursor: 'pointer' }}
+                >
+                  <path d="M12 2l2.9 6.4 6.9.8-5.1 4.8 1.4 6.9L12 17.7l-6.1 3.2 1.4-6.9-5.1-4.8 6.9-.8z" />
+                </svg>
+              ))}
+            </div>
+
+            <div style={sectionLabelStyle}>Notes</div>
+            <textarea
+              style={{ ...inputStyle, minHeight: 70, resize: 'vertical' }}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="What you had, what you'd order again..."
+            />
+
+            <div style={{ ...sectionLabelStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span>Wines / items (optional)</span>
+              <span onClick={addPurchaseRow} style={{ cursor: 'pointer', color: theme.accentFood, fontWeight: 600, fontSize: 13, textTransform: 'none', letterSpacing: 0 }}>
+                + Add
+              </span>
+            </div>
+            {purchases.map((p, i) => (
+              <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                <input
+                  style={{ ...inputStyle, flex: 2 }}
+                  value={p.name}
+                  onChange={(e) => updatePurchase(i, { name: e.target.value })}
+                  placeholder="e.g. Estate Zinfandel"
+                />
+                <input
+                  style={{ ...inputStyle, flex: 1 }}
+                  type="number" step="0.01"
+                  value={p.price}
+                  onChange={(e) => updatePurchase(i, { price: e.target.value })}
+                  placeholder="$"
+                />
+                <input
+                  style={{ ...inputStyle, width: 56, flex: '0 0 56px' }}
+                  type="number" min="1"
+                  value={p.quantity}
+                  onChange={(e) => updatePurchase(i, { quantity: e.target.value })}
+                />
+                <span onClick={() => removePurchase(i)} style={{ cursor: 'pointer', color: theme.textFaint, fontWeight: 700, padding: 4 }}>×</span>
+              </div>
+            ))}
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+              <div
+                onClick={submit}
+                style={{
+                  flex: 1, textAlign: 'center', background: `linear-gradient(135deg, ${theme.accentFood}, ${theme.berry})`,
+                  color: theme.white, borderRadius: 14, padding: '12px', fontWeight: 600, fontSize: 14.5, cursor: 'pointer',
+                  opacity: name.trim() ? 1 : 0.5,
+                }}
+              >
+                Save entry
+              </div>
+              <div onClick={resetForm} style={{ textAlign: 'center', color: theme.textMuted, borderRadius: 14, padding: '12px 18px', fontWeight: 600, fontSize: 14.5, cursor: 'pointer' }}>
+                Cancel
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div style={sectionLabelStyle}>Past visits</div>
+        {entries === null && <div style={{ fontSize: 14, color: theme.textFaint }}>Loading…</div>}
+        {entries !== null && sorted.length === 0 && (
+          <div style={{ fontSize: 14, color: theme.textFaint }}>Nothing logged yet — add your first visit above.</div>
+        )}
+        {sorted.map((e) => (
+          <div key={e.id} style={{ background: theme.card, border: `1px solid ${theme.border}`, borderRadius: 16, padding: 14, marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 15.5 }}>{e.name}</div>
+                <div style={{ fontSize: 13, color: theme.textFaint, marginTop: 2 }}>
+                  {[e.city, e.visited_at].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+              <span onClick={() => removeEntry(e.id)} style={{ cursor: 'pointer', color: theme.textFaint, fontWeight: 700, padding: 4 }}>×</span>
+            </div>
+            {!!e.rating && (
+              <div style={{ display: 'flex', gap: 2, marginTop: 6 }}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <svg key={n} width="14" height="14" viewBox="0 0 24 24" fill={n <= e.rating ? theme.badgeGold : 'none'} stroke={theme.badgeGold} strokeWidth="1.6">
+                    <path d="M12 2l2.9 6.4 6.9.8-5.1 4.8 1.4 6.9L12 17.7l-6.1 3.2 1.4-6.9-5.1-4.8 6.9-.8z" />
+                  </svg>
+                ))}
+              </div>
+            )}
+            {e.notes && <div style={{ fontSize: 13.5, color: theme.textMuted, marginTop: 6 }}>{e.notes}</div>}
+            {!!(e.purchases && e.purchases.length) && (
+              <div style={{ marginTop: 8, borderTop: `1px solid ${theme.border}`, paddingTop: 8 }}>
+                {e.purchases.map((p, i) => (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: theme.textMuted, marginTop: 2 }}>
+                    <span>{p.quantity > 1 ? `${p.quantity}× ` : ''}{p.name}</span>
+                    {p.price != null && <span>${(p.price * p.quantity).toFixed(2)}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
