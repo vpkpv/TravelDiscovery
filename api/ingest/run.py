@@ -958,6 +958,21 @@ ARTICLES = [
         "city": "Naples",
         "source": "Time Out — Best Restaurants in Naples",
     },
+    # Both URLs surfaced directly in WebSearch results' structured links,
+    # 2026-12-12 — daily-discovery scheduled search, added at user request
+    # 2026-12-14. Single-city guides adding a second, independent source for
+    # two cities that otherwise rely on just one (Seattle: Resy's hit-list;
+    # San Francisco: Eater SF's 2026 guide is older than these 2026 openings).
+    {
+        "url": "https://www.theinfatuation.com/seattle/guides/best-new-restaurants-seattle-2026",
+        "city": "Seattle",
+        "source": "The Infatuation — Best New Restaurants in Seattle 2026",
+    },
+    {
+        "url": "https://sfstandard.com/food-drink/best-new-restaurants-san-francisco-2026/",
+        "city": "San Francisco",
+        "source": "SF Standard — Best New Restaurants in San Francisco 2026",
+    },
 ]
 
 # Same manual-vetting principle as ARTICLES above, but for a multi-city
@@ -1520,6 +1535,29 @@ WORLD_ARTICLES = [
     {
         "url": "https://www.michelin.com/publications/produits-et-services/le-guide-michelin-premiere-selection-restaurants-sud-ouest-americain",
         "source": "MICHELIN Guide — First Selection of Southwest American Restaurants",
+    },
+    # All three URLs below surfaced directly in WebSearch results' structured
+    # links, 2026-12-12 — daily-discovery scheduled search, added at user
+    # request 2026-12-14.
+    #
+    # The 51-100 tier is a distinct set of restaurants/cities from the
+    # top-50 World's 50 Best entry already above — not a repeat.
+    {
+        "url": "https://www.timeout.com/news/the-extended-list-of-the-worlds-50-best-restaurants-in-2026-has-landed-102326",
+        "source": "Time Out — The World's 50 Best Restaurants 2026, Extended 51-100 List",
+    },
+    # One pick per all 50 US states — likely to surface venues in cities
+    # with thin or no coverage elsewhere in this file.
+    {
+        "url": "https://www.tastingtable.com/2309255/best-new-restaurant-every-state-2026/",
+        "source": "Tasting Table — Every State's Best New Restaurant of 2026",
+    },
+    # National list ranked by Yelp's own review data — a different selection
+    # methodology than the editorial (Eater/Infatuation/Resy/Michelin) and
+    # panel-voted (World's 50 Best) sources already in this file.
+    {
+        "url": "https://www.yelp.com/article/best-new-restaurants-of-2026",
+        "source": "Yelp — Best New Restaurants of 2026",
     },
 ]
 
