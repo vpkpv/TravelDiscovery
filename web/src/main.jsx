@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App.jsx';
+import App, { STORAGE_KEY } from './App.jsx';
+import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import { AuthGate } from './AuthGate.jsx';
 import { SharedTrip } from './screens/SharedTrip.jsx';
 import { Admin } from './screens/Admin.jsx';
@@ -24,6 +25,7 @@ const isAdminRoute = window.location.pathname === '/admin';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
+    <ErrorBoundary storageKey={STORAGE_KEY}>
     {sharedTripMatch ? (
       <SharedTrip token={sharedTripMatch[1]} />
     ) : (
@@ -31,5 +33,6 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         {isAdminRoute ? <Admin /> : <App />}
       </AuthGate>
     )}
+    </ErrorBoundary>
   </React.StrictMode>,
 );

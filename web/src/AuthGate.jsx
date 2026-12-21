@@ -104,7 +104,7 @@ export function AuthGate({ children }) {
 
   if (status === 'open') return children;
 
-  if (status === 'loading') return <PhoneShell />;
+  if (status === 'loading') return <LoadingScreen />;
 
   if (status === 'signed-out') {
     return (
@@ -155,6 +155,43 @@ export function AuthGate({ children }) {
         <div onClick={fb.signOutUser} style={{ fontSize: 13, color: theme.textFaint, cursor: 'pointer', textDecoration: 'underline' }}>
           Sign out
         </div>
+      </div>
+    </PhoneShell>
+  );
+}
+
+// Shown while Firebase restores the session and /api/me checks approval.
+// Used to be an empty PhoneShell, so a slow or stalled check (a Cloud Run
+// cold start, a flaky phone connection) looked exactly like a broken app
+// that "doesn't pull up anything" from the home screen icon. Now it says
+// it's loading, and offers a reload if it's still stuck after a while.
+function LoadingScreen() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <PhoneShell>
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, textAlign: 'center', gap: 16 }}>
+        <div style={{ fontFamily: theme.fontDisplay, fontSize: 32 }}>Travel<br />Discovery</div>
+        <div style={{ fontSize: 14, color: theme.textMuted }}>Loading…</div>
+        {slow && (
+          <>
+            <div style={{ fontSize: 13, color: theme.textFaint, maxWidth: 260 }}>
+              This is taking longer than usual. Check your connection, or try again.
+            </div>
+            <button
+              onClick={() => window.location.reload()}
+              style={{
+                border: `1.5px solid ${theme.border}`, borderRadius: 18, padding: '12px 20px',
+                background: theme.card, fontSize: 14, fontWeight: 600, color: theme.text, cursor: 'pointer',
+              }}
+            >
+              Reload
+            </button>
+          </>
+        )}
       </div>
     </PhoneShell>
   );
