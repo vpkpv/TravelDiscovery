@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import json
 import logging
 import math
@@ -204,17 +205,68 @@ def _load_ingested_results() -> None:
         _load_ingested_results_from_file()
 
 
+# The curated RESULTS as data.py defines them, before any ingested venue is
+# merged in, so a reload can start from a clean copy (see
+# _reload_if_ingest_changed).
+_CURATED_RESULTS = copy.deepcopy(RESULTS)
+
+# ingest/run.py stamps this doc every time it writes venues. RESULTS used to
+# load once per API instance at cold start, so venues from an ingest that
+# finished after the instance started never showed until the next deploy or
+# cold start — confirmed live 2026-12-22: the Rio guide's restaurants were
+# in Firestore but not in the app. Each instance checks the stamp at most
+# once a minute (one doc read) and reloads when it moved.
+INGEST_STAMP = ("ingest_meta", "last_write")
+_INGEST_STAMP_CHECK_SECONDS = 60
+_ingest_stamp_seen = None
+_ingest_stamp_checked_at = 0.0
+
+
+def _read_ingest_stamp():
+    try:
+        doc = auth.firestore_client().collection(INGEST_STAMP[0]).document(INGEST_STAMP[1]).get()
+        return (doc.to_dict() or {}).get("at") if doc.exists else None
+    except Exception as exc:
+        log.warning("couldn't read the ingest stamp: %s", exc)
+        return None
+
+
+def _reload_if_ingest_changed() -> None:
+    global _ingest_stamp_seen, _ingest_stamp_checked_at
+    now = time.monotonic()
+    if now - _ingest_stamp_checked_at < _INGEST_STAMP_CHECK_SECONDS:
+        return
+    _ingest_stamp_checked_at = now
+    stamp = _read_ingest_stamp()
+    if stamp is None or stamp == _ingest_stamp_seen:
+        return
+    _ingest_stamp_seen = stamp
+    RESULTS.clear()
+    RESULTS.update(copy.deepcopy(_CURATED_RESULTS))
+    _load_ingested_results()
+    _results_cache.clear()  # don't keep serving pre-ingest lists for up to a day
+    log.info("ingest stamp changed, reloaded ingested venues")
+
+
 def _ensure_ingested_results_loaded() -> None:
     """Called at the top of every request that needs RESULTS — a one-shot
     load at cold start (below) has no way to recover from a transient
     Firestore error on its own. Retries at most once per request, and only
     when the last attempt actually errored (see _ingested_load_failed) —
     a real empty collection isn't retried, there's nothing to find there.
+    Also picks up a newer ingest (see _reload_if_ingest_changed).
     """
-    if _ingested_load_failed and auth.configured():
+    if not auth.configured():
+        return
+    if _ingested_load_failed:
         _load_ingested_results_from_firestore()
+    _reload_if_ingest_changed()
 
 
+# Read before the load, so an ingest that writes during it still triggers a
+# reload on a later request.
+if auth.configured():
+    _ingest_stamp_seen = _read_ingest_stamp()
 _load_ingested_results()
 
 # "*" (the default, dev-friendly) or a comma-separated allowlist, e.g.
@@ -1150,6 +1202,24 @@ async def create_token(user: dict = Depends(auth.current_user)):
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
     return {"token": await asyncio.to_thread(auth.mint_token, user["uid"])}
+
+
+@app.delete("/api/account")
+async def delete_my_account(authorization: str = Header(default="")):
+    """Deletes the signed-in account and all its data (see
+    auth.delete_account). Verifies the Firebase ID token directly instead
+    of using auth.current_user, so someone still waiting on approval can
+    delete the account they created too. Deliberately refuses personal
+    access tokens: an MCP client shouldn't be able to delete the account.
+    """
+    if not auth.configured():
+        raise HTTPException(status_code=404, detail="auth not enabled")
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="missing bearer token")
+    user = await auth.verify_token(authorization.removeprefix("Bearer ").strip())
+    if not user:
+        raise HTTPException(status_code=401, detail="invalid or expired token")
+    return await asyncio.to_thread(auth.delete_account, user["uid"], user["email"])
 
 
 # --- Admin approval page (see web/src/screens/Admin.jsx, reachable at

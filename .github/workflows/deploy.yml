@@ -63,12 +63,22 @@ env:
   DEPLOY_MCP: "true"
   DEPLOY_INGEST_JOB: "true"
 
+# One deploy at a time, oldest first. Two merges a minute apart (PRs #10 and
+# #11 on 2026-12-22) ran deploy.sh concurrently and the older commit's web
+# build went live last, so the newer merge never reached production until a
+# re-run. Queued runs wait rather than cancel: every merge still deploys, in order.
+concurrency:
+  group: deploy-travel-discovery
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the one-off ingest step diffs against the previous push
 
       - uses: google-github-actions/auth@v2
         with:
@@ -87,3 +97,34 @@ jobs:
           SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: ./deploy.sh
+
+      # One-off ingest of just the sources named in api/ingest/run-now.txt,
+      # only when this push changed that file. Runs after Deploy so the job
+      # already has the new run.py. INGEST_SOURCE_FILTER keeps it to those
+      # sources (never the ~$100 full catalog); the override applies to this
+      # execution only. --async: the workflow doesn't wait for the run, so
+      # check Cloud Run -> Jobs -> travel-ingest for its logs.
+      - name: Run one-off ingest (if run-now.txt changed)
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${DEPLOY_INGEST_JOB}" != "true" ]; then exit 0; fi
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "No usable previous commit to diff against; skipping one-off ingest."
+            exit 0
+          fi
+          if ! git diff --name-only "$BEFORE" "$GITHUB_SHA" | grep -qx 'api/ingest/run-now.txt'; then
+            echo "api/ingest/run-now.txt unchanged; no one-off ingest."
+            exit 0
+          fi
+          FILTER=$(grep -v '^[[:space:]]*#' api/ingest/run-now.txt | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | paste -sd, -)
+          if [ -z "$FILTER" ]; then
+            echo "api/ingest/run-now.txt has no sources; nothing to run."
+            exit 0
+          fi
+          echo "Executing travel-ingest with INGEST_SOURCE_FILTER for $(echo "$FILTER" | tr ',' '\n' | wc -l) source(s)."
+          # ^@^ makes @ the separator, since the filter value itself has commas.
+          gcloud run jobs execute travel-ingest --region "$REGION" --async \
+            --update-env-vars "^@^INGEST_SOURCE_FILTER=${FILTER}"

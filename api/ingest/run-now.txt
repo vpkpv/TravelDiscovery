@@ -1,0 +1,11 @@
+# One-off ingest, run by .github/workflows/deploy.yml right after a deploy
+# whenever this file changes in the push. Each non-comment line is one
+# INGEST_SOURCE_FILTER term (a substring of a source's URL or name), so the
+# run touches only these sources and never the ~$100 full catalog. To run a
+# new batch: replace the lines below and merge. Leaving the file unchanged
+# runs nothing extra; the weekly scheduled job is separate.
+#
+# 2026-12-22 (later): retry Time Out Hong Kong, the one guide of the 21
+# that returned no venues. Any run with Firestore also removes venues a
+# regional guide added outside its own countries (see _purge_out_of_area).
+https://www.timeout.com/hong-kong/restaurants/best-hong-kong-restaurants

@@ -989,6 +989,100 @@ ARTICLES = [
         "city": "Rio de Janeiro",
         "source": "Time Out — Best Restaurants in Rio de Janeiro",
     },
+    # 2026-12-22 batch: the 21 guides from the weekly discovery runs of
+    # 2026-12-14 and 2026-12-21 plus 11 older candidates, all approved by
+    # VP ("Ingest all"). The older 11 are current replacements found by web
+    # search on 2026-12-22, since the original links were lost. Single-city
+    # guides here; multi-city ones (Taiwan, Hawaii, Michelin regional
+    # editions) are in WORLD_ARTICLES. Run on their own with
+    # INGEST_SOURCE_FILTER (see api/ingest/run-now.txt) to stay at ~$25-35.
+    {
+        "url": "https://www.timeout.com/prague/restaurants/best-restaurants-in-prague",
+        "city": "Prague",
+        "source": "Time Out — Best Restaurants in Prague",
+    },
+    {
+        "url": "https://www.timeout.com/marrakech/restaurants/best-restaurants-in-marrakech",
+        "city": "Marrakech",
+        "source": "Time Out — Best Restaurants in Marrakech",
+    },
+    {
+        "url": "https://theinfatuation.com/oaxaca/guides/best-restaurants-oaxaca",
+        "city": "Oaxaca",
+        "source": "The Infatuation — Best Restaurants in Oaxaca",
+    },
+    # Organised by genre rather than a ranked list.
+    {
+        "url": "https://www.timeout.com/osaka/restaurants/must-go-restaurants-by-genre",
+        "city": "Osaka",
+        "source": "Time Out — Must-Go Osaka Restaurants by Genre",
+    },
+    # Time Out has two Hong Kong URLs; this one is the current 50-restaurant
+    # list (Sept 2025). The other (best-restaurants-hong-kong) now serves a
+    # single-restaurant review.
+    {
+        "url": "https://www.timeout.com/hong-kong/restaurants/best-hong-kong-restaurants",
+        "city": "Hong Kong",
+        "source": "Time Out — The 50 Best Restaurants in Hong Kong",
+    },
+    {
+        "url": "https://www.timeout.com/berlin/en/restaurants/best-restaurants-in-berlin",
+        "city": "Berlin",
+        "source": "Time Out — Best Restaurants in Berlin",
+    },
+    {
+        "url": "https://www.theinfatuation.com/madrid/guides/best-madrid-restaurants",
+        "city": "Madrid",
+        "source": "The Infatuation — Best Restaurants in Madrid",
+    },
+    {
+        "url": "https://theinfatuation.com/buenos-aires/guides/best-restaurants-buenos-aires",
+        "city": "Buenos Aires",
+        "source": "The Infatuation — Best Restaurants in Buenos Aires",
+    },
+    {
+        "url": "https://www.timeout.com/cape-town/restaurants/best-restaurants-in-cape-town",
+        "city": "Cape Town",
+        "source": "Time Out — Best Restaurants in Cape Town",
+    },
+    {
+        "url": "https://www.timeout.com/copenhagen/restaurants/best-restaurants-in-copenhagen",
+        "city": "Copenhagen",
+        "source": "Time Out — Best Restaurants in Copenhagen",
+    },
+    # Chef Fatih Tutak's picks (Aug 2026). Time Out Istanbul's list is from
+    # 2019, so skipped.
+    {
+        "url": "https://www.the50.com/stories/News/fatih-tutak-best-istanbul-restaurants.html",
+        "city": "Istanbul",
+        "source": "World's 50 Best — Fatih Tutak's Best Istanbul Restaurants",
+    },
+    {
+        "url": "https://www.timeout.com/stockholm/restaurants/best-restaurants-in-stockholm",
+        "city": "Stockholm",
+        "source": "Time Out — Best Restaurants in Stockholm",
+    },
+    # Fine dining only (Time Out Israel, English, updated Jan 2026).
+    {
+        "url": "https://timeout.co.il/26-most-recommended-fine-dining-restaurants-in-tel-aviv/",
+        "city": "Tel Aviv",
+        "source": "Time Out Israel — Most Recommended Fine Dining in Tel Aviv",
+    },
+    {
+        "url": "https://www.timeout.com/porto/restaurants/the-best-porto-restaurants",
+        "city": "Porto",
+        "source": "Time Out — Best Restaurants in Porto",
+    },
+    {
+        "url": "https://www.michelin.com/en/publications/products-and-services/the-michelin-guide-2026-toronto",
+        "city": "Toronto",
+        "source": "MICHELIN Guide — Toronto 2026",
+    },
+    {
+        "url": "https://blog.resy.com/2026/12/houston-restaurants-2026/",
+        "city": "Houston",
+        "source": "Resy — Houston Restaurants 2026",
+    },
 ]
 
 # Same manual-vetting principle as ARTICLES above, but for a multi-city
@@ -1575,14 +1669,39 @@ WORLD_ARTICLES = [
         "url": "https://www.yelp.com/article/best-new-restaurants-of-2026",
         "source": "Yelp — Best New Restaurants of 2026",
     },
-    # URL surfaced directly in a WebSearch result's structured links,
-    # 2026-12-22 — added at user request alongside the Rio ARTICLES entry
-    # above. Spans both Rio de Janeiro and São Paulo (2026's first-ever
-    # Brazilian/Latin American 3-star awards, at Evvai and Tuju, both São
-    # Paulo), so filed here rather than tagged to one city.
+    # 2026-12-22 batch (see the matching note at the end of ARTICLES):
+    # the multi-city guides. Optional "countries" keeps a regional guide to
+    # its own area (see pipeline.ingest_world_article and
+    # _purge_out_of_area below).
+    {
+        "url": "https://guide.michelin.com/tw/en/article/dining-out/best-new-restaurants-in-taiwan-2026",
+        "source": "MICHELIN Guide — Best New Restaurants in Taiwan 2026",
+        "countries": ["Taiwan"],
+    },
+    # Honolulu Magazine's 2026 Hale ʻAina winners as listed on OpenTable
+    # (bookable ones only, ~57, mostly Oahu plus Maui, Big Island, Kauai).
+    # Honolulu Magazine's own page wouldn't load from here.
+    {
+        "url": "https://www.opentable.com/lists/hale-aina-awards",
+        "source": "Honolulu Magazine Hale ʻAina Awards 2026 (OpenTable)",
+        "countries": ["USA"],
+    },
+    {
+        "url": "https://www.michelin.com/en/publications/products-and-services/michelin-guide-shanghai-jiangsu-zhejiang",
+        "source": "MICHELIN Guide — Shanghai, Jiangsu & Zhejiang 2026",
+        "countries": ["China"],
+    },
+    # The 2027 edition. The 2026 Beijing article stays in ARTICLES; venues
+    # in both just merge by name.
+    {
+        "url": "https://www.michelin.com/en/publications/products-and-services/michelin-guide-unveils-the-2027-beijing-tianjin-selection",
+        "source": "MICHELIN Guide — Beijing & Tianjin 2027",
+        "countries": ["China"],
+    },
     {
         "url": "https://www.michelin.com/en/publications/products-and-services/the-new-michelin-guide-rio-de-janeiro-sao-paulo-2026",
         "source": "MICHELIN Guide — Rio de Janeiro & São Paulo 2026",
+        "countries": ["Brazil"],
     },
 ]
 
@@ -1659,13 +1778,28 @@ CITY_COUNTRIES = {
     # Added with the Rio de Janeiro ARTICLES entry above, 2026-12-22 — new
     # country, no prior coverage.
     "Rio de Janeiro": "Brazil",
+    # Added with the 2026-12-22 batch. Toronto and Houston were already here.
+    "Prague": "Czechia",
+    "Marrakech": "Morocco",
+    "Oaxaca": "Mexico",
+    "Osaka": "Japan",
+    "Hong Kong": "Hong Kong",
+    "Berlin": "Germany",
+    "Madrid": "Spain",
+    "Buenos Aires": "Argentina",
+    "Cape Town": "South Africa",
+    "Copenhagen": "Denmark",
+    "Istanbul": "Turkey",
+    "Stockholm": "Sweden",
+    "Tel Aviv": "Israel",
+    "Porto": "Portugal",
 }
 
 
 # Seconds to wait between videos. YouTube rate-limits (sometimes outright
 # blocks) an IP that fires many transcript requests back-to-back — this
 # spacing is a mitigation, not a guarantee. Override with INGEST_DELAY_SECONDS.
-DELAY_SECONDS = float(os.environ.get("INGEST_DELAY_SECONDS", "8"))
+DELAY_SECONDS = float(os.environ.get("INGEST_DELAY_SECONDS", "").strip() or "8")
 
 OUTPUT_FILE = Path(__file__).resolve().parent / "output.json"
 
@@ -1754,6 +1888,46 @@ def _mark_ingested(db, entry: dict, venue_count: int) -> None:
         })
     except Exception as exc:
         print(f"  Couldn't record {key} as ingested (it'll be retried next run): {exc}", file=sys.stderr)
+
+
+def _purge_out_of_area(db) -> None:
+    """Removes venues a regional WORLD_ARTICLES guide (one with "countries")
+    added outside its own area, e.g. the London restaurant the 2026-12-22
+    Michelin Taiwan run picked up before that limit existed. Only items that
+    guide itself grounded go: same source_url, its own source label in
+    "meta", and an address outside its countries. A venue already listed
+    from another source keeps that source's "meta" (see
+    ingest_world_article's known-venue path), so it stays. Reads every
+    venues doc, writes only the ones that change."""
+    limits = {w["url"]: (w["source"], w["countries"]) for w in WORLD_ARTICLES if w.get("countries")}
+    if not limits:
+        return
+    for doc in db.collection("venues").stream():
+        data = doc.to_dict() or {}
+        items = data.get("items", [])
+        keep = []
+        for item in items:
+            limit = limits.get(item.get("source_url", ""))
+            if (limit and item.get("meta") == limit[0]
+                    and not any(places._in_target_country(item.get("addr", ""), c) for c in limit[1])):
+                print(f"  Removing {item.get('name')!r} from venues/{doc.id}: outside {limit[1]} for {limit[0]}", file=sys.stderr)
+                continue
+            keep.append(item)
+        if len(keep) != len(items):
+            try:
+                db.collection("venues").document(doc.id).set({**data, "items": keep})
+                _stamp_venues_changed(db)
+            except Exception as exc:
+                print(f"  Couldn't clean venues/{doc.id}: {exc}", file=sys.stderr)
+
+
+def _stamp_venues_changed(db) -> None:
+    """Tells running API instances that venues changed, so they reload
+    without waiting for a redeploy (see main._reload_if_ingest_changed)."""
+    try:
+        db.collection("ingest_meta").document("last_write").set({"at": time.time()})
+    except Exception as exc:
+        print(f"  Couldn't stamp ingest_meta/last_write (the app shows new venues after its next restart): {exc}", file=sys.stderr)
 
 
 def _select_sources(entries: list, ingested: set) -> list:
@@ -1848,6 +2022,7 @@ async def main():
             by_city[slug]["items"] = _merge_items(by_city[slug]["items"], items)
             try:
                 db.collection("venues").document(slug).set(by_city[slug])
+                _stamp_venues_changed(db)
             except Exception as exc:
                 print(f"  Firestore write for {slug} failed (output.json still has it): {exc}", file=sys.stderr)
 
@@ -1871,6 +2046,7 @@ async def main():
             by_city[slug]["items"] = _merge_items(by_city[slug]["items"], city_items)
             try:
                 db.collection("venues").document(slug).set(by_city[slug])
+                _stamp_venues_changed(db)
             except Exception as exc:
                 print(f"  Firestore write for {slug} failed (output.json still has it): {exc}", file=sys.stderr)
 
@@ -1885,6 +2061,8 @@ async def main():
             file=sys.stderr,
         )
         sys.exit(1)
+    if db is not None:
+        _purge_out_of_area(db)
     ingested = set() if db is None or INGEST_SOURCE_FILTER or INGEST_FULL_REFRESH else _already_ingested(db)
 
     videos = [] if INGEST_SKIP_VIDEOS else _select_sources(VIDEOS, ingested)
@@ -1943,7 +2121,7 @@ async def main():
 
     for i, w in enumerate(world_articles):
         print(f"Scraping: {w['source']} ({w['url']})...", file=sys.stderr)
-        items = await ingest_world_article(w["url"], w["source"], db=db, kind=w.get("kind", "restaurant"))
+        items = await ingest_world_article(w["url"], w["source"], db=db, kind=w.get("kind", "restaurant"), countries=w.get("countries"))
         cities = sorted({item["city"] for item in items})
         print(f"  -> {len(items)} grounded venue(s) across {len(cities)} cities: {', '.join(cities)}", file=sys.stderr)
         if not items:

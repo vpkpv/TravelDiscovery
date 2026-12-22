@@ -196,7 +196,7 @@ if [ "${DEPLOY_INGEST_JOB:-}" = "true" ]; then
     --args="-m,ingest.run" \
     --max-retries 0 \
     --task-timeout 3600 \
-    --set-env-vars "GEMINI_API_KEY=${GEMINI_API_KEY:-},GEMINI_MODEL=${GEMINI_MODEL:-},GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY:-},SUPADATA_API_KEY=${SUPADATA_API_KEY:-},AUTH_ENABLED=${AUTH_ENABLED:-},INGEST_REFRESH_DAYS=${INGEST_REFRESH_DAYS:-}"
+    --set-env-vars "GEMINI_API_KEY=${GEMINI_API_KEY:-},GEMINI_MODEL=${GEMINI_MODEL:-},GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY:-},SUPADATA_API_KEY=${SUPADATA_API_KEY:-},AUTH_ENABLED=${AUTH_ENABLED:-},INGEST_REFRESH_DAYS=${INGEST_REFRESH_DAYS:-30}"
 
   JOB_SA=$(gcloud run jobs describe travel-ingest --region "$REGION" --format='value(template.template.serviceAccount)')
   if [ -z "$JOB_SA" ]; then

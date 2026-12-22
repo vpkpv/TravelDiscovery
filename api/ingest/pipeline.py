@@ -34,7 +34,12 @@ log = logging.getLogger("pipeline")
 # open-status doesn't meaningfully change week to week, so this skips
 # re-grounding anything already known and verified within this window,
 # reusing its stored data instead of spending another billed call on it.
-GROUNDING_REFRESH_DAYS = int(os.environ.get("INGEST_REFRESH_DAYS", "30"))
+# deploy.sh passes INGEST_REFRESH_DAYS through even when it isn't set, so
+# the deployed job sees an empty string, not a missing variable. A bare
+# int() on that crashed every run at import time (2026-12-22, and every
+# scheduled run since auto-deploy started on 2026-12-13), so empty means
+# the default here.
+GROUNDING_REFRESH_DAYS = int(os.environ.get("INGEST_REFRESH_DAYS", "").strip() or "30")
 
 # (citySlug, item_type) -> {normalized_name: item}, built lazily the first
 # time this run touches that combination. Process-local, not persisted — a
@@ -308,7 +313,15 @@ def _disambiguated_city(city: str, country: str) -> str:
     return city
 
 
-async def ingest_world_article(url: str, source_label: str, db=None, kind: str = "restaurant") -> list:
+def in_allowed_countries(country: str, countries: list) -> bool:
+    """Whether `country` (as Gemini or Places writes it) is one of a regional
+    guide's `countries`, alias-aware (USA / United States, Hong Kong under
+    China, ...). See WORLD_ARTICLES' optional "countries" in run.py."""
+    have = set(places._country_variants(country))
+    return any(have & set(places._country_variants(c)) for c in countries)
+
+
+async def ingest_world_article(url: str, source_label: str, db=None, kind: str = "restaurant", countries: list = None) -> list:
     """Same idea as ingest_article(), but for a multi-city "World's 50 Best
     Restaurants" (or, with kind="bar", "World's 50 Best Bars") style list —
     each extracted venue carries its own city and country (see extract.
@@ -316,6 +329,13 @@ async def ingest_world_article(url: str, source_label: str, db=None, kind: str =
     list like this spans many places at once. Results can span several
     different cities' worth of RESULTS entries from a single call. `db` —
     see ingest_video.
+
+    `countries`, when given, limits a regional guide to its own area: a
+    candidate Gemini places in another country is dropped before any Places
+    call. Seen live 2026-12-22: the Michelin Taiwan guide yielded a London
+    restaurant the article only mentioned in passing. A candidate with no
+    country gets the guide's country when it has exactly one, so Places'
+    own country check still applies.
     """
     article_text = scrape_url(url)
     if not article_text:
@@ -326,6 +346,13 @@ async def ingest_world_article(url: str, source_label: str, db=None, kind: str =
 
     grounded = []
     for candidate in candidates:
+        if countries:
+            if not candidate.get("country") and len(countries) == 1:
+                candidate = {**candidate, "country": countries[0]}
+            if not in_allowed_countries(candidate.get("country", ""), countries):
+                log.warning("world-article candidate %r is in %r, outside %r — skipped",
+                            candidate["name"], candidate.get("country", ""), countries)
+                continue
         city = _normalized_city(candidate["city"].strip(), candidate.get("country", ""))
         if not city:
             # Gemini didn't give a usable city for this one (seen live: an
