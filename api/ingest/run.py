@@ -979,6 +979,16 @@ ARTICLES = [
         "city": "San Francisco",
         "source": "SF Standard — Best New Restaurants in San Francisco 2026",
     },
+    # URL surfaced directly in a WebSearch result's structured links,
+    # 2026-12-22 — added at user request after verifying Casa 201 (a
+    # Michelin-starred restaurant in Rio's Jardim Botânico) is real via
+    # Michelin/World's 50 Best/Time Out. Brazil had zero coverage anywhere
+    # in this file before this — new country.
+    {
+        "url": "https://www.timeout.com/rio-de-janeiro/restaurants/best-restaurants-in-rio-de-janeiro",
+        "city": "Rio de Janeiro",
+        "source": "Time Out — Best Restaurants in Rio de Janeiro",
+    },
 ]
 
 # Same manual-vetting principle as ARTICLES above, but for a multi-city
@@ -1565,6 +1575,15 @@ WORLD_ARTICLES = [
         "url": "https://www.yelp.com/article/best-new-restaurants-of-2026",
         "source": "Yelp — Best New Restaurants of 2026",
     },
+    # URL surfaced directly in a WebSearch result's structured links,
+    # 2026-12-22 — added at user request alongside the Rio ARTICLES entry
+    # above. Spans both Rio de Janeiro and São Paulo (2026's first-ever
+    # Brazilian/Latin American 3-star awards, at Evvai and Tuju, both São
+    # Paulo), so filed here rather than tagged to one city.
+    {
+        "url": "https://www.michelin.com/en/publications/products-and-services/the-new-michelin-guide-rio-de-janeiro-sao-paulo-2026",
+        "source": "MICHELIN Guide — Rio de Janeiro & São Paulo 2026",
+    },
 ]
 
 # city -> country, so places.find_place can reject a same-named result in
@@ -1637,6 +1656,9 @@ CITY_COUNTRIES = {
     "Dublin": "Ireland",
     "Budapest": "Hungary",
     "Vienna": "Austria",
+    # Added with the Rio de Janeiro ARTICLES entry above, 2026-12-22 — new
+    # country, no prior coverage.
+    "Rio de Janeiro": "Brazil",
 }
 
 
