@@ -49,9 +49,9 @@ MCP entrypoint (see `api/Dockerfile`). The web container reads the API URL at st
 
 | Component | Code | What it does |
 | --- | --- | --- |
-| Web client | `web/src/` | No router; `App.jsx` switches between screens: Welcome, SpotifyConfirm, MusicGenrePick, CuisinePick, FavoriteChefs, CitySearch, TripSetup, ResultsFeed, Recap, Settings, Diary, Admin, SharedTrip. `ErrorBoundary` keeps a launch from ever showing a blank screen. Installable PWA; `ios/` is a Capacitor wrapper (see `docs/app-store-release.md`). |
-| API | `api/main.py` | Auth callbacks, prefs, saved/dismissed picks, diary, trips (anchor, slots, share, scorecard, booking targets), results, admin, token minting. |
-| Auth | `api/auth.py`, `api/google_oauth.py` | Server-side Google OAuth code flow, then a Firebase custom token; every request is checked against `approved_users` (closed pilot, approved by hand). Personal access tokens (`api_tokens`, hashed) work as bearer tokens for agents. |
+| Web client | `web/src/` | No router; `App.jsx` switches between screens: Welcome, SpotifyConfirm, MusicGenrePick, CuisinePick, FavoriteChefs, CitySearch, TripSetup, ResultsFeed, Recap, Settings, Diary, Admin, SharedTrip. `ErrorBoundary` keeps a launch from ever showing a blank screen. Installable PWA; `ios/` is a Capacitor wrapper (see `docs/app-store-release.md`); build it only with `npm run cap:ios`, which copies the live `config.js` into the bundle via `web/scripts/native-config.mjs`. `web/public/privacy.html` is the privacy policy, linked from Settings and the sign-in screen and used for the App Store listing. |
+| API | `api/main.py` | Auth callbacks, prefs, saved/dismissed picks, diary, trips (anchor, slots, share, scorecard, booking targets), results, admin, token minting, and `DELETE /api/account` (self-serve account deletion). |
+| Auth | `api/auth.py`, `api/google_oauth.py` | Server-side Google OAuth code flow, then a Firebase custom token; every request is checked against `approved_users` (closed pilot, approved by hand). Personal access tokens (`api_tokens`, hashed) work as bearer tokens for agents. `delete_account` removes every per-uid record in the Firestore table below, the email's preapproval, and the Firebase Auth user; it accepts only a Firebase ID token (pending users can use it, PATs can't). |
 | Places | `api/places.py`, `api/persistent_cache.py` | Grounds every venue against a real Places record and drops anything that doesn't resolve. Category searches for music, bars, wineries, breweries and chef venues. Every billed call goes through a 7-day in-memory cache backed by the Firestore `places_cache` collection. |
 | Gemini top-ups | `api/curated_food.py` | `suggest_venues`, `suggest_bars`, `suggest_music_venues`, `suggest_wineries`, `suggest_breweries` fill thin cities. Suggestions are cached and still grounded against Places before they're shown. |
 | Spotify | `api/spotify.py` | OAuth in Dev Mode (allowlisted users only, by design) to read top genres. |
@@ -87,6 +87,10 @@ MCP entrypoint (see `api/Dockerfile`). The web container reads the API URL at st
 | `ingested_sources` | source hash | Guides already ingested, so a run skips them |
 
 Shared trip pages are found with a collection-group query on `trips.share_token`.
+
+Account deletion (`auth.delete_account`) clears every row above keyed by or carrying the
+account's uid. Add any new per-user collection to `_USER_KEYED_COLLECTIONS` or
+`_UID_FIELD_COLLECTIONS` in `api/auth.py` so deletion keeps covering it.
 
 ## Ingest runs
 
