@@ -15,7 +15,7 @@ import { api, spotifyLoginUrl } from './api.js';
 import * as fb from './firebase.js';
 import { isNative, connectSpotifyNative } from './nativeLinks.js';
 
-const STORAGE_KEY = 'traveldiscovery.onboarding.v1';
+export const STORAGE_KEY = 'traveldiscovery.onboarding.v1';
 
 function loadState() {
   try {
@@ -45,7 +45,22 @@ const DEFAULT_STATE = {
 // looked like the app "hanging" right after the cuisines step. Merging
 // backfills any field a saved object predates, so this can't recur the
 // next time a new field is added to this state shape.
-const initial = landReturningUser({ ...DEFAULT_STATE, ...(loadState() || {}) });
+const initial = landReturningUser(normalizeState({ ...DEFAULT_STATE, ...(loadState() || {}) }));
+
+// Spreading saved state over DEFAULT_STATE only backfills keys that are
+// missing — a key saved as null (or any non-array) still overrides the
+// default, and Recap/Settings/Results call .length/.map on these. That
+// crashed Recap on load, which with no error handling left a blank page.
+// Applied to both the localStorage copy and the server's /api/prefs.
+function normalizeState(s) {
+  const out = { ...s };
+  // Listed inline, not as a module const: this runs during module init
+  // (for `initial`, above), before a const declared here would exist.
+  for (const k of ['musicGenres', 'musicArtists', 'cuisines', 'favoriteChefs']) {
+    if (!Array.isArray(out[k])) out[k] = [];
+  }
+  return out;
+}
 
 // "Returning user" = the taste onboarding collects is already on file:
 // some music signal (manual genres or Spotify artists) plus at least one
@@ -174,7 +189,7 @@ export default function App() {
         // the screen they loaded on — a slow fetch shouldn't yank someone
         // back out of the city search they already tapped into.
         setState((s) => {
-          const merged = { ...s, ...d.prefs };
+          const merged = normalizeState({ ...s, ...d.prefs });
           if (s.step !== initial.step) return { ...merged, step: s.step };
           return landReturningUser(merged);
         });
