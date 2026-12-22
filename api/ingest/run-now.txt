@@ -1,0 +1,29 @@
+# One-off ingest, run by .github/workflows/deploy.yml right after a deploy
+# whenever this file changes in the push. Each non-comment line is one
+# INGEST_SOURCE_FILTER term (a substring of a source's URL or name), so the
+# run touches only these sources and never the ~$100 full catalog. To run a
+# new batch: replace the lines below and merge. Leaving the file unchanged
+# runs nothing extra; the weekly scheduled job is separate.
+#
+# 2026-12-22: the 21 guides VP approved ("Ingest all"), est. $25-35.
+https://www.timeout.com/prague/restaurants/best-restaurants-in-prague
+https://www.timeout.com/marrakech/restaurants/best-restaurants-in-marrakech
+https://theinfatuation.com/oaxaca/guides/best-restaurants-oaxaca
+https://www.timeout.com/osaka/restaurants/must-go-restaurants-by-genre
+https://www.timeout.com/hong-kong/restaurants/best-hong-kong-restaurants
+https://www.timeout.com/berlin/en/restaurants/best-restaurants-in-berlin
+https://www.theinfatuation.com/madrid/guides/best-madrid-restaurants
+https://theinfatuation.com/buenos-aires/guides/best-restaurants-buenos-aires
+https://www.timeout.com/cape-town/restaurants/best-restaurants-in-cape-town
+https://guide.michelin.com/tw/en/article/dining-out/best-new-restaurants-in-taiwan-2026
+https://www.opentable.com/lists/hale-aina-awards
+https://www.timeout.com/copenhagen/restaurants/best-restaurants-in-copenhagen
+https://www.the50.com/stories/News/fatih-tutak-best-istanbul-restaurants.html
+https://www.timeout.com/stockholm/restaurants/best-restaurants-in-stockholm
+https://timeout.co.il/26-most-recommended-fine-dining-restaurants-in-tel-aviv/
+https://www.timeout.com/porto/restaurants/the-best-porto-restaurants
+https://www.michelin.com/en/publications/products-and-services/michelin-guide-shanghai-jiangsu-zhejiang
+https://www.michelin.com/en/publications/products-and-services/michelin-guide-unveils-the-2027-beijing-tianjin-selection
+https://www.michelin.com/en/publications/products-and-services/the-michelin-guide-2026-toronto
+https://blog.resy.com/2026/12/houston-restaurants-2026/
+https://www.michelin.com/en/publications/products-and-services/the-new-michelin-guide-rio-de-janeiro-sao-paulo-2026
