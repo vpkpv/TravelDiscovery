@@ -1779,7 +1779,7 @@ CITY_COUNTRIES = {
 # Seconds to wait between videos. YouTube rate-limits (sometimes outright
 # blocks) an IP that fires many transcript requests back-to-back — this
 # spacing is a mitigation, not a guarantee. Override with INGEST_DELAY_SECONDS.
-DELAY_SECONDS = float(os.environ.get("INGEST_DELAY_SECONDS", "8"))
+DELAY_SECONDS = float(os.environ.get("INGEST_DELAY_SECONDS", "").strip() or "8")
 
 OUTPUT_FILE = Path(__file__).resolve().parent / "output.json"
 

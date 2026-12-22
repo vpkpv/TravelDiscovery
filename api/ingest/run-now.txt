@@ -6,6 +6,8 @@
 # runs nothing extra; the weekly scheduled job is separate.
 #
 # 2026-12-22: the 21 guides VP approved ("Ingest all"), est. $25-35.
+# Re-run the same day: the first run crashed at startup on an empty
+# INGEST_REFRESH_DAYS before processing anything.
 https://www.timeout.com/prague/restaurants/best-restaurants-in-prague
 https://www.timeout.com/marrakech/restaurants/best-restaurants-in-marrakech
 https://theinfatuation.com/oaxaca/guides/best-restaurants-oaxaca
