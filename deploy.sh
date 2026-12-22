@@ -41,19 +41,13 @@
 #   # DEPLOY_INGEST_JOB=true, needs AUTH_ENABLED=true (that's what makes
 #   # ingest.run write to Firestore instead of only a local output.json) and
 #   # GEMINI_API_KEY. Optionally INGEST_SCHEDULE (cron, default weekly) and
-#   # SUPADATA_API_KEY. Every firing re-runs the full curated VIDEOS list in
-#   # api/ingest/run.py — real Gemini/Places/Supadata API cost each time,
-#   # EXCEPT for a venue already grounded within INGEST_REFRESH_DAYS (see
-#   # ingest/pipeline.py's GROUNDING_REFRESH_DAYS, default 30) — that one's
-#   # reused from Firestore instead of re-billed. Confirmed live: the first
-#   # real run after SUPADATA_API_KEY had been missing for a long time
-#   # (nothing cached yet) cost ~$97 for ~3,000 venues at $0.032/Places
-#   # lookup; every run after that should cost a small fraction of that,
-#   # as long as INGEST_SCHEDULE fires comfortably inside the refresh
-#   # window — a schedule that lands right at/past it loses the cache
-#   # benefit and costs close to the full price again. Raise
-#   # INGEST_REFRESH_DAYS a bit past your schedule's interval (e.g. 40 for
-#   # a monthly schedule) to stay safely inside the window every time.
+#   # SUPADATA_API_KEY. Each firing ingests only sources in api/ingest/run.py
+#   # that have never been ingested before (new entries added since the last
+#   # run), so a week with nothing new costs close to nothing. It no longer
+#   # re-checks existing venues: a full re-run of every source, which
+#   # re-grounds every venue older than INGEST_REFRESH_DAYS against Places,
+#   # cost ~$97 for ~3,000 venues when last measured. Do that deliberately,
+#   # by hand, with INGEST_FULL_REFRESH=true (see run.py).
 set -euo pipefail
 
 : "${PROJECT_ID:?Set PROJECT_ID, e.g. PROJECT_ID=my-project ./deploy.sh}"

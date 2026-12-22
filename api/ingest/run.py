@@ -6,15 +6,21 @@ GOOGLE_PLACES_API_KEY set in .env or the environment):
 
     python -m ingest.run
 
+By default this ingests only sources never ingested before. Set
+INGEST_SOURCE_FILTER to re-run specific sources, or INGEST_FULL_REFRESH=true
+to re-run everything (~$100, see the comment above INGEST_FULL_REFRESH).
+
 Requires real internet access (YouTube + Gemini + Places) — this cannot
 run inside the Claude Code sandbox this pipeline was written in, which
 blocks youtube.com by policy. Run it on a normal machine or in Cloud Run.
 """
 
 import asyncio
+import hashlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -1641,16 +1647,12 @@ DELAY_SECONDS = float(os.environ.get("INGEST_DELAY_SECONDS", "8"))
 
 OUTPUT_FILE = Path(__file__).resolve().parent / "output.json"
 
-# A bare `python -m ingest.run` reprocesses every single source in VIDEOS/
-# ARTICLES/WORLD_ARTICLES every time — there's no notion of "just the ones
-# added since last run," so re-running after adding a handful of new
-# sources re-bills Gemini/Places/Supadata for the entire catalog (over 100
-# entries), not just the new ones. INGEST_SOURCE_FILTER is an optional,
-# comma-separated list of substrings matched (case-insensitive) against
-# each entry's "source" or "url" — set it to cheaply re-run only specific
-# sources (e.g. right after adding a few) without touching everything
-# already ingested. Unset (the default) keeps the original full-catalog
-# behavior, which is what the scheduled weekly travel-ingest job expects.
+# By default a run only processes sources that have never been ingested
+# (see INGEST_FULL_REFRESH below for the old everything-every-time
+# behavior). INGEST_SOURCE_FILTER is an optional, comma-separated list of
+# substrings matched (case-insensitive) against each entry's "source" or
+# "url" — set it to deliberately re-run specific sources, even ones already
+# ingested, without touching anything else.
 INGEST_SOURCE_FILTER = [t.strip().lower() for t in os.environ.get("INGEST_SOURCE_FILTER", "").split(",") if t.strip()]
 
 
@@ -1659,6 +1661,88 @@ def _passes_source_filter(entry: dict) -> bool:
         return True
     haystack = f"{entry.get('source', '')} {entry.get('url', '')}".lower()
     return any(term in haystack for term in INGEST_SOURCE_FILTER)
+
+
+# A full run (every source in VIDEOS/ARTICLES/WORLD_ARTICLES, every time)
+# re-bills Gemini for all ~200 sources and re-grounds against Places every
+# venue last verified more than GROUNDING_REFRESH_DAYS ago — roughly 3,000
+# Text Search Enterprise calls, ~$100 a run at Dec 2026 prices. That's what
+# the weekly scheduled travel-ingest job used to do. Now a run skips any
+# source already ingested (see _already_ingested) and only pays for new
+# ones. The cost of that: venues already in Firestore are no longer
+# re-checked on a schedule, so a restaurant that closes or moves stays
+# listed with its old data until someone runs a full refresh by hand, and
+# a source article that later adds entries isn't re-read.
+# INGEST_FULL_REFRESH=true restores the full run for that deliberate case.
+INGEST_FULL_REFRESH = os.environ.get("INGEST_FULL_REFRESH", "").strip().lower() in ("1", "true", "yes")
+
+# One doc per successfully ingested source, keyed by a hash of its URL or
+# video id, so later runs know to skip it.
+INGESTED_SOURCES_COLLECTION = "ingested_sources"
+
+
+def _source_key(entry: dict) -> str:
+    """A video's id or an article's URL — the same value the pipeline stamps
+    on every venue it produces (source_video_id / source_url)."""
+    return entry.get("video_id") or entry.get("url") or ""
+
+
+def _source_doc_id(key: str) -> str:
+    return hashlib.sha1(key.encode("utf-8")).hexdigest()
+
+
+def _already_ingested(db) -> set:
+    """Source keys known to have been ingested before. Two signals, unioned:
+    the ingested_sources collection this runner writes going forward, and
+    the source_url / source_video_id stamped on every venue already in
+    Firestore — the second covers every source ingested before the
+    collection existed, so the first run after this change doesn't treat the
+    whole catalog as new (which would cost exactly the full run this avoids).
+    A source whose venues were all later overwritten by a different source
+    of the same name can be missed by the second signal and run once more;
+    after that the collection records it.
+    """
+    keys = set()
+    for doc in db.collection(INGESTED_SOURCES_COLLECTION).stream():
+        key = (doc.to_dict() or {}).get("key")
+        if key:
+            keys.add(key)
+    for doc in db.collection("venues").stream():
+        for item in (doc.to_dict() or {}).get("items", []):
+            for field in ("source_url", "source_video_id"):
+                if item.get(field):
+                    keys.add(item[field])
+    return keys
+
+
+def _mark_ingested(db, entry: dict, venue_count: int) -> None:
+    """Only called for a source that produced at least one venue. A source
+    that produced nothing (a YouTube block, a scrape failure, a page with
+    no usable venues) stays unrecorded and is retried next run — usually a
+    few cents of Gemini, since nothing grounds."""
+    key = _source_key(entry)
+    if db is None or not key:
+        return
+    try:
+        db.collection(INGESTED_SOURCES_COLLECTION).document(_source_doc_id(key)).set({
+            "key": key,
+            "source": entry.get("source", ""),
+            "venues": venue_count,
+            "ingested_at": time.time(),
+        })
+    except Exception as exc:
+        print(f"  Couldn't record {key} as ingested (it'll be retried next run): {exc}", file=sys.stderr)
+
+
+def _select_sources(entries: list, ingested: set) -> list:
+    """What this run processes from one of VIDEOS/ARTICLES/WORLD_ARTICLES.
+    An explicit INGEST_SOURCE_FILTER always wins — naming a source means
+    you want it run, already ingested or not."""
+    if INGEST_SOURCE_FILTER:
+        return [e for e in entries if _passes_source_filter(e)]
+    if INGEST_FULL_REFRESH:
+        return list(entries)
+    return [e for e in entries if _source_key(e) not in ingested]
 
 
 # Confirmed live (2026-10-30): SUPADATA_API_KEY had never been set, and
@@ -1768,17 +1852,33 @@ async def main():
             except Exception as exc:
                 print(f"  Firestore write for {slug} failed (output.json still has it): {exc}", file=sys.stderr)
 
-    videos = [] if INGEST_SKIP_VIDEOS else [v for v in VIDEOS if _passes_source_filter(v)]
-    articles = [a for a in ARTICLES if _passes_source_filter(a)]
-    world_articles = [w for w in WORLD_ARTICLES if _passes_source_filter(w)]
-    if INGEST_SOURCE_FILTER or INGEST_SKIP_VIDEOS:
+    if db is None and not INGEST_SOURCE_FILTER and not INGEST_FULL_REFRESH:
+        # Nothing persisted to say what's been ingested before, so there's
+        # no way to pick out only the new sources. Refuse rather than
+        # silently paying for the whole catalog.
         print(
-            f"INGEST_SOURCE_FILTER={os.environ.get('INGEST_SOURCE_FILTER', '')!r} "
-            f"INGEST_SKIP_VIDEOS={INGEST_SKIP_VIDEOS} — running "
-            f"{len(videos)}/{len(VIDEOS)} videos, {len(articles)}/{len(ARTICLES)} articles, "
-            f"{len(world_articles)}/{len(WORLD_ARTICLES)} world-list articles.",
+            "AUTH_ENABLED not set, so there's no record of which sources were already "
+            "ingested. Set INGEST_SOURCE_FILTER to run specific sources, or "
+            "INGEST_FULL_REFRESH=true to run everything (~$100).",
             file=sys.stderr,
         )
+        sys.exit(1)
+    ingested = set() if db is None or INGEST_SOURCE_FILTER or INGEST_FULL_REFRESH else _already_ingested(db)
+
+    videos = [] if INGEST_SKIP_VIDEOS else _select_sources(VIDEOS, ingested)
+    articles = _select_sources(ARTICLES, ingested)
+    world_articles = _select_sources(WORLD_ARTICLES, ingested)
+    mode = (
+        f"INGEST_SOURCE_FILTER={os.environ.get('INGEST_SOURCE_FILTER', '')!r}" if INGEST_SOURCE_FILTER
+        else "INGEST_FULL_REFRESH=true" if INGEST_FULL_REFRESH
+        else "new sources only"
+    )
+    print(
+        f"{mode}, INGEST_SKIP_VIDEOS={INGEST_SKIP_VIDEOS} — running "
+        f"{len(videos)}/{len(VIDEOS)} videos, {len(articles)}/{len(ARTICLES)} articles, "
+        f"{len(world_articles)}/{len(WORLD_ARTICLES)} world-list articles.",
+        file=sys.stderr,
+    )
 
     blocked_count = 0
     for i, v in enumerate(videos):
@@ -1791,6 +1891,8 @@ async def main():
         # Save after every video, not just at the end — a mid-run IP block
         # (YouTube's, not ours) shouldn't lose everything fetched so far.
         _save(v["city"], items)
+        if items:
+            _mark_ingested(db, v, len(items))
 
         if i < len(videos) - 1 or articles:
             await asyncio.sleep(DELAY_SECONDS)
@@ -1811,6 +1913,8 @@ async def main():
         # deliberately being polite to Supadata's own rate limits, not
         # just working around YouTube's.
         _save(a["city"], items)
+        if items:
+            _mark_ingested(db, a, len(items))
 
         if i < len(articles) - 1 or world_articles:
             await asyncio.sleep(DELAY_SECONDS)
@@ -1824,6 +1928,8 @@ async def main():
             blocked_count += 1
 
         _save_multi(items)
+        if items:
+            _mark_ingested(db, w, len(items))
 
         if i < len(world_articles) - 1:
             await asyncio.sleep(DELAY_SECONDS)
