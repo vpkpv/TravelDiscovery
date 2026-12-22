@@ -85,6 +85,7 @@ MCP entrypoint (see `api/Dockerfile`). The web container reads the API URL at st
 | `venues` | city slug | Ingested, grounded venues with source, credential and cuisine |
 | `places_cache` | namespace + key hash | Cached Places answers; expired by a TTL policy on `expires_at` |
 | `ingested_sources` | source hash | Guides already ingested, so a run skips them |
+| `ingest_meta` | `last_write` | Time of the ingest's latest venue write; each API instance checks it at most once a minute and reloads venues when it moves |
 
 Shared trip pages are found with a collection-group query on `trips.share_token`.
 
@@ -108,6 +109,10 @@ account's uid. Add any new per-user collection to `_USER_KEYED_COLLECTIONS` or
   `api/ingest/run-now.txt` and merge. When a push changes that file, the deploy workflow's last
   step runs `gcloud run jobs execute travel-ingest --async` with `INGEST_SOURCE_FILTER` set to
   those lines, for that execution only. A push that doesn't change the file runs nothing extra.
+- New venues show in the app within about a minute of the ingest writing them, without a
+  redeploy: the ingest stamps `ingest_meta/last_write`, and travel-api reloads its venue list
+  (and drops its cached results) when that stamp moves. Before 2026-12-22 venues loaded only
+  when an API instance started.
 - A `WORLD_ARTICLES` entry can carry `"countries"` to keep a regional guide to its own area:
   candidates elsewhere are dropped before any Places call, and every run with Firestore first
   removes venues that guide itself added outside those countries (`_purge_out_of_area`).

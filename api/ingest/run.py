@@ -1903,8 +1903,18 @@ def _purge_out_of_area(db) -> None:
         if len(keep) != len(items):
             try:
                 db.collection("venues").document(doc.id).set({**data, "items": keep})
+                _stamp_venues_changed(db)
             except Exception as exc:
                 print(f"  Couldn't clean venues/{doc.id}: {exc}", file=sys.stderr)
+
+
+def _stamp_venues_changed(db) -> None:
+    """Tells running API instances that venues changed, so they reload
+    without waiting for a redeploy (see main._reload_if_ingest_changed)."""
+    try:
+        db.collection("ingest_meta").document("last_write").set({"at": time.time()})
+    except Exception as exc:
+        print(f"  Couldn't stamp ingest_meta/last_write (the app shows new venues after its next restart): {exc}", file=sys.stderr)
 
 
 def _select_sources(entries: list, ingested: set) -> list:
@@ -1999,6 +2009,7 @@ async def main():
             by_city[slug]["items"] = _merge_items(by_city[slug]["items"], items)
             try:
                 db.collection("venues").document(slug).set(by_city[slug])
+                _stamp_venues_changed(db)
             except Exception as exc:
                 print(f"  Firestore write for {slug} failed (output.json still has it): {exc}", file=sys.stderr)
 
@@ -2022,6 +2033,7 @@ async def main():
             by_city[slug]["items"] = _merge_items(by_city[slug]["items"], city_items)
             try:
                 db.collection("venues").document(slug).set(by_city[slug])
+                _stamp_venues_changed(db)
             except Exception as exc:
                 print(f"  Firestore write for {slug} failed (output.json still has it): {exc}", file=sys.stderr)
 
