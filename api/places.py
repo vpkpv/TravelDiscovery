@@ -215,6 +215,8 @@ _COUNTRY_ALIASES = {
     ],
     "china": ["china", "hong kong", "macau", "macao"],
     "turkey": ["turkey", "turkiye"],
+    # Places renders the Czech Republic as "Czechia".
+    "czechia": ["czechia", "czech republic"],
     "united arab emirates": ["uae", "united arab emirates"],
 }
 

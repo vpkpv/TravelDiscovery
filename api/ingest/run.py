@@ -979,6 +979,100 @@ ARTICLES = [
         "city": "San Francisco",
         "source": "SF Standard — Best New Restaurants in San Francisco 2026",
     },
+    # 2026-12-22 batch: the 21 guides from the weekly discovery runs of
+    # 2026-12-14 and 2026-12-21 plus 11 older candidates, all approved by
+    # VP ("Ingest all"). The older 11 are current replacements found by web
+    # search on 2026-12-22, since the original links were lost. Single-city
+    # guides here; multi-city ones (Taiwan, Hawaii, Michelin regional
+    # editions) are in WORLD_ARTICLES. Run on their own with
+    # INGEST_SOURCE_FILTER (see api/ingest/run-now.txt) to stay at ~$25-35.
+    {
+        "url": "https://www.timeout.com/prague/restaurants/best-restaurants-in-prague",
+        "city": "Prague",
+        "source": "Time Out — Best Restaurants in Prague",
+    },
+    {
+        "url": "https://www.timeout.com/marrakech/restaurants/best-restaurants-in-marrakech",
+        "city": "Marrakech",
+        "source": "Time Out — Best Restaurants in Marrakech",
+    },
+    {
+        "url": "https://theinfatuation.com/oaxaca/guides/best-restaurants-oaxaca",
+        "city": "Oaxaca",
+        "source": "The Infatuation — Best Restaurants in Oaxaca",
+    },
+    # Organised by genre rather than a ranked list.
+    {
+        "url": "https://www.timeout.com/osaka/restaurants/must-go-restaurants-by-genre",
+        "city": "Osaka",
+        "source": "Time Out — Must-Go Osaka Restaurants by Genre",
+    },
+    # Time Out has two Hong Kong URLs; this one is the current 50-restaurant
+    # list (Sept 2025). The other (best-restaurants-hong-kong) now serves a
+    # single-restaurant review.
+    {
+        "url": "https://www.timeout.com/hong-kong/restaurants/best-hong-kong-restaurants",
+        "city": "Hong Kong",
+        "source": "Time Out — The 50 Best Restaurants in Hong Kong",
+    },
+    {
+        "url": "https://www.timeout.com/berlin/en/restaurants/best-restaurants-in-berlin",
+        "city": "Berlin",
+        "source": "Time Out — Best Restaurants in Berlin",
+    },
+    {
+        "url": "https://www.theinfatuation.com/madrid/guides/best-madrid-restaurants",
+        "city": "Madrid",
+        "source": "The Infatuation — Best Restaurants in Madrid",
+    },
+    {
+        "url": "https://theinfatuation.com/buenos-aires/guides/best-restaurants-buenos-aires",
+        "city": "Buenos Aires",
+        "source": "The Infatuation — Best Restaurants in Buenos Aires",
+    },
+    {
+        "url": "https://www.timeout.com/cape-town/restaurants/best-restaurants-in-cape-town",
+        "city": "Cape Town",
+        "source": "Time Out — Best Restaurants in Cape Town",
+    },
+    {
+        "url": "https://www.timeout.com/copenhagen/restaurants/best-restaurants-in-copenhagen",
+        "city": "Copenhagen",
+        "source": "Time Out — Best Restaurants in Copenhagen",
+    },
+    # Chef Fatih Tutak's picks (Aug 2026). Time Out Istanbul's list is from
+    # 2019, so skipped.
+    {
+        "url": "https://www.the50.com/stories/News/fatih-tutak-best-istanbul-restaurants.html",
+        "city": "Istanbul",
+        "source": "World's 50 Best — Fatih Tutak's Best Istanbul Restaurants",
+    },
+    {
+        "url": "https://www.timeout.com/stockholm/restaurants/best-restaurants-in-stockholm",
+        "city": "Stockholm",
+        "source": "Time Out — Best Restaurants in Stockholm",
+    },
+    # Fine dining only (Time Out Israel, English, updated Jan 2026).
+    {
+        "url": "https://timeout.co.il/26-most-recommended-fine-dining-restaurants-in-tel-aviv/",
+        "city": "Tel Aviv",
+        "source": "Time Out Israel — Most Recommended Fine Dining in Tel Aviv",
+    },
+    {
+        "url": "https://www.timeout.com/porto/restaurants/the-best-porto-restaurants",
+        "city": "Porto",
+        "source": "Time Out — Best Restaurants in Porto",
+    },
+    {
+        "url": "https://www.michelin.com/en/publications/products-and-services/the-michelin-guide-2026-toronto",
+        "city": "Toronto",
+        "source": "MICHELIN Guide — Toronto 2026",
+    },
+    {
+        "url": "https://blog.resy.com/2026/12/houston-restaurants-2026/",
+        "city": "Houston",
+        "source": "Resy — Houston Restaurants 2026",
+    },
 ]
 
 # Same manual-vetting principle as ARTICLES above, but for a multi-city
@@ -1565,6 +1659,33 @@ WORLD_ARTICLES = [
         "url": "https://www.yelp.com/article/best-new-restaurants-of-2026",
         "source": "Yelp — Best New Restaurants of 2026",
     },
+    # 2026-12-22 batch (see the matching note at the end of ARTICLES):
+    # the multi-city guides.
+    {
+        "url": "https://guide.michelin.com/tw/en/article/dining-out/best-new-restaurants-in-taiwan-2026",
+        "source": "MICHELIN Guide — Best New Restaurants in Taiwan 2026",
+    },
+    # Honolulu Magazine's 2026 Hale ʻAina winners as listed on OpenTable
+    # (bookable ones only, ~57, mostly Oahu plus Maui, Big Island, Kauai).
+    # Honolulu Magazine's own page wouldn't load from here.
+    {
+        "url": "https://www.opentable.com/lists/hale-aina-awards",
+        "source": "Honolulu Magazine Hale ʻAina Awards 2026 (OpenTable)",
+    },
+    {
+        "url": "https://www.michelin.com/en/publications/products-and-services/michelin-guide-shanghai-jiangsu-zhejiang",
+        "source": "MICHELIN Guide — Shanghai, Jiangsu & Zhejiang 2026",
+    },
+    # The 2027 edition. The 2026 Beijing article stays in ARTICLES; venues
+    # in both just merge by name.
+    {
+        "url": "https://www.michelin.com/en/publications/products-and-services/michelin-guide-unveils-the-2027-beijing-tianjin-selection",
+        "source": "MICHELIN Guide — Beijing & Tianjin 2027",
+    },
+    {
+        "url": "https://www.michelin.com/en/publications/products-and-services/the-new-michelin-guide-rio-de-janeiro-sao-paulo-2026",
+        "source": "MICHELIN Guide — Rio de Janeiro & São Paulo 2026",
+    },
 ]
 
 # city -> country, so places.find_place can reject a same-named result in
@@ -1637,6 +1758,21 @@ CITY_COUNTRIES = {
     "Dublin": "Ireland",
     "Budapest": "Hungary",
     "Vienna": "Austria",
+    # Added with the 2026-12-22 batch. Toronto and Houston were already here.
+    "Prague": "Czechia",
+    "Marrakech": "Morocco",
+    "Oaxaca": "Mexico",
+    "Osaka": "Japan",
+    "Hong Kong": "Hong Kong",
+    "Berlin": "Germany",
+    "Madrid": "Spain",
+    "Buenos Aires": "Argentina",
+    "Cape Town": "South Africa",
+    "Copenhagen": "Denmark",
+    "Istanbul": "Turkey",
+    "Stockholm": "Sweden",
+    "Tel Aviv": "Israel",
+    "Porto": "Portugal",
 }
 
 
