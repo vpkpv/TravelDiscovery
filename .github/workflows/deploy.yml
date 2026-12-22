@@ -63,6 +63,14 @@ env:
   DEPLOY_MCP: "true"
   DEPLOY_INGEST_JOB: "true"
 
+# One deploy at a time, oldest first. Two merges a minute apart (PRs #10 and
+# #11 on 2026-12-22) ran deploy.sh concurrently and the older commit's web
+# build went live last, so the newer merge never reached production until a
+# re-run. Queued runs wait rather than cancel: every merge still deploys, in order.
+concurrency:
+  group: deploy-travel-discovery
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
