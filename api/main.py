@@ -1152,6 +1152,24 @@ async def create_token(user: dict = Depends(auth.current_user)):
     return {"token": await asyncio.to_thread(auth.mint_token, user["uid"])}
 
 
+@app.delete("/api/account")
+async def delete_my_account(authorization: str = Header(default="")):
+    """Deletes the signed-in account and all its data (see
+    auth.delete_account). Verifies the Firebase ID token directly instead
+    of using auth.current_user, so someone still waiting on approval can
+    delete the account they created too. Deliberately refuses personal
+    access tokens: an MCP client shouldn't be able to delete the account.
+    """
+    if not auth.configured():
+        raise HTTPException(status_code=404, detail="auth not enabled")
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="missing bearer token")
+    user = await auth.verify_token(authorization.removeprefix("Bearer ").strip())
+    if not user:
+        raise HTTPException(status_code=401, detail="invalid or expired token")
+    return await asyncio.to_thread(auth.delete_account, user["uid"], user["email"])
+
+
 # --- Admin approval page (see web/src/screens/Admin.jsx, reachable at
 # /admin — see main.jsx) — a browser front end for the same manual,
 # per-person approval decision approve_users.py's CLI already makes.

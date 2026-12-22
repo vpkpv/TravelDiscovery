@@ -47,6 +47,9 @@ export const photoUrl = (ref, w = 400) =>
 
 export const api = {
   me: () => get('/api/me'),
+  // Permanently deletes the signed-in account and all its data (see
+  // api/main.py's DELETE /api/account).
+  deleteAccount: () => del('/api/account'),
   getPrefs: () => get('/api/prefs'),
   savePrefs: (prefs) => post('/api/prefs', { prefs }),
   cuisines: () => get('/api/cuisines'),
