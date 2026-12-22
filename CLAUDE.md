@@ -29,9 +29,21 @@ against this branch directly, so it's generally more current than a quick read o
 
 Per-user storage underlies all of Phase 1: every choice (genres, cuisines, favorite chefs,
 trips, saves, scores) is stored against the signed-in account, not just locally — see the
-backlog's "Per-user data model" section for the Firestore shape (`user_prefs/{uid}`,
-`saved_picks/{uid}` today; a `users/{uid}` subcollection shape is the target once trips and
-scores actually land, not before).
+backlog's "Per-user data model" section and `docs/architecture.md` for the Firestore shape
+(flat per-account docs such as `user_prefs/{uid}` and `saved_picks/{uid}`, trips already in
+`users/{uid}/trips`; moving the rest into `users/{uid}` subcollections waits until scores land).
+
+## Keep the docs current with every change
+
+VP expects these to match what is live after every PR, merge and deploy. Update the ones a
+change touches as part of the same work, not later:
+
+- **`docs/architecture.md`**: services, Firestore collections, external APIs, the results
+  pipeline, ingest and deploy. Edit it in the same PR.
+- **Product backlog** (Claude Doc, https://claude.ai/code/artifact/f7c50edd-15cc-4499-999f-a71e7d66b1e8):
+  story status, new stories for shipped work, the per-user data model.
+- **MVP, Roadmap and Moat** (Claude Doc, https://claude.ai/code/artifact/74aeb7d1-052e-4ac1-8317-7b22654190c2):
+  its "What the app does today" table.
 
 ## Durable do's and don'ts
 

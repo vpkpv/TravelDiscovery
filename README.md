@@ -11,11 +11,10 @@ for competitive research.
 
 ## Status
 
-Runnable dev scaffold — a real React + FastAPI app implementing the full onboarding →
-discovery flow with mock data, in the current focus profile (40/50+: equal-weight
-Spotify/manual taste entry, larger type).
-This is a starting point to iterate on, not a finished product — see "What's stubbed"
-below for what still needs real integrations.
+Live closed pilot at https://app.traveldiscoveries.app, auto-deployed from the
+`travel-discovery` branch. See [`docs/architecture.md`](docs/architecture.md) for how
+it is built today (services, Firestore, ingest, deploy). Some sections below describe the
+original scaffold and are out of date where they disagree with that doc.
 
 ## Stack
 
