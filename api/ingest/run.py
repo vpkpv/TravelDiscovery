@@ -1660,10 +1660,13 @@ WORLD_ARTICLES = [
         "source": "Yelp — Best New Restaurants of 2026",
     },
     # 2026-12-22 batch (see the matching note at the end of ARTICLES):
-    # the multi-city guides.
+    # the multi-city guides. Optional "countries" keeps a regional guide to
+    # its own area (see pipeline.ingest_world_article and
+    # _purge_out_of_area below).
     {
         "url": "https://guide.michelin.com/tw/en/article/dining-out/best-new-restaurants-in-taiwan-2026",
         "source": "MICHELIN Guide — Best New Restaurants in Taiwan 2026",
+        "countries": ["Taiwan"],
     },
     # Honolulu Magazine's 2026 Hale ʻAina winners as listed on OpenTable
     # (bookable ones only, ~57, mostly Oahu plus Maui, Big Island, Kauai).
@@ -1671,20 +1674,24 @@ WORLD_ARTICLES = [
     {
         "url": "https://www.opentable.com/lists/hale-aina-awards",
         "source": "Honolulu Magazine Hale ʻAina Awards 2026 (OpenTable)",
+        "countries": ["USA"],
     },
     {
         "url": "https://www.michelin.com/en/publications/products-and-services/michelin-guide-shanghai-jiangsu-zhejiang",
         "source": "MICHELIN Guide — Shanghai, Jiangsu & Zhejiang 2026",
+        "countries": ["China"],
     },
     # The 2027 edition. The 2026 Beijing article stays in ARTICLES; venues
     # in both just merge by name.
     {
         "url": "https://www.michelin.com/en/publications/products-and-services/michelin-guide-unveils-the-2027-beijing-tianjin-selection",
         "source": "MICHELIN Guide — Beijing & Tianjin 2027",
+        "countries": ["China"],
     },
     {
         "url": "https://www.michelin.com/en/publications/products-and-services/the-new-michelin-guide-rio-de-janeiro-sao-paulo-2026",
         "source": "MICHELIN Guide — Rio de Janeiro & São Paulo 2026",
+        "countries": ["Brazil"],
     },
 ]
 
@@ -1870,6 +1877,46 @@ def _mark_ingested(db, entry: dict, venue_count: int) -> None:
         print(f"  Couldn't record {key} as ingested (it'll be retried next run): {exc}", file=sys.stderr)
 
 
+def _purge_out_of_area(db) -> None:
+    """Removes venues a regional WORLD_ARTICLES guide (one with "countries")
+    added outside its own area, e.g. the London restaurant the 2026-12-22
+    Michelin Taiwan run picked up before that limit existed. Only items that
+    guide itself grounded go: same source_url, its own source label in
+    "meta", and an address outside its countries. A venue already listed
+    from another source keeps that source's "meta" (see
+    ingest_world_article's known-venue path), so it stays. Reads every
+    venues doc, writes only the ones that change."""
+    limits = {w["url"]: (w["source"], w["countries"]) for w in WORLD_ARTICLES if w.get("countries")}
+    if not limits:
+        return
+    for doc in db.collection("venues").stream():
+        data = doc.to_dict() or {}
+        items = data.get("items", [])
+        keep = []
+        for item in items:
+            limit = limits.get(item.get("source_url", ""))
+            if (limit and item.get("meta") == limit[0]
+                    and not any(places._in_target_country(item.get("addr", ""), c) for c in limit[1])):
+                print(f"  Removing {item.get('name')!r} from venues/{doc.id}: outside {limit[1]} for {limit[0]}", file=sys.stderr)
+                continue
+            keep.append(item)
+        if len(keep) != len(items):
+            try:
+                db.collection("venues").document(doc.id).set({**data, "items": keep})
+                _stamp_venues_changed(db)
+            except Exception as exc:
+                print(f"  Couldn't clean venues/{doc.id}: {exc}", file=sys.stderr)
+
+
+def _stamp_venues_changed(db) -> None:
+    """Tells running API instances that venues changed, so they reload
+    without waiting for a redeploy (see main._reload_if_ingest_changed)."""
+    try:
+        db.collection("ingest_meta").document("last_write").set({"at": time.time()})
+    except Exception as exc:
+        print(f"  Couldn't stamp ingest_meta/last_write (the app shows new venues after its next restart): {exc}", file=sys.stderr)
+
+
 def _select_sources(entries: list, ingested: set) -> list:
     """What this run processes from one of VIDEOS/ARTICLES/WORLD_ARTICLES.
     An explicit INGEST_SOURCE_FILTER always wins — naming a source means
@@ -1962,6 +2009,7 @@ async def main():
             by_city[slug]["items"] = _merge_items(by_city[slug]["items"], items)
             try:
                 db.collection("venues").document(slug).set(by_city[slug])
+                _stamp_venues_changed(db)
             except Exception as exc:
                 print(f"  Firestore write for {slug} failed (output.json still has it): {exc}", file=sys.stderr)
 
@@ -1985,6 +2033,7 @@ async def main():
             by_city[slug]["items"] = _merge_items(by_city[slug]["items"], city_items)
             try:
                 db.collection("venues").document(slug).set(by_city[slug])
+                _stamp_venues_changed(db)
             except Exception as exc:
                 print(f"  Firestore write for {slug} failed (output.json still has it): {exc}", file=sys.stderr)
 
@@ -1999,6 +2048,8 @@ async def main():
             file=sys.stderr,
         )
         sys.exit(1)
+    if db is not None:
+        _purge_out_of_area(db)
     ingested = set() if db is None or INGEST_SOURCE_FILTER or INGEST_FULL_REFRESH else _already_ingested(db)
 
     videos = [] if INGEST_SKIP_VIDEOS else _select_sources(VIDEOS, ingested)
@@ -2057,7 +2108,7 @@ async def main():
 
     for i, w in enumerate(world_articles):
         print(f"Scraping: {w['source']} ({w['url']})...", file=sys.stderr)
-        items = await ingest_world_article(w["url"], w["source"], db=db, kind=w.get("kind", "restaurant"))
+        items = await ingest_world_article(w["url"], w["source"], db=db, kind=w.get("kind", "restaurant"), countries=w.get("countries"))
         cities = sorted({item["city"] for item in items})
         print(f"  -> {len(items)} grounded venue(s) across {len(cities)} cities: {', '.join(cities)}", file=sys.stderr)
         if not items:
