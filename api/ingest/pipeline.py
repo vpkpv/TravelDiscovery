@@ -34,7 +34,12 @@ log = logging.getLogger("pipeline")
 # open-status doesn't meaningfully change week to week, so this skips
 # re-grounding anything already known and verified within this window,
 # reusing its stored data instead of spending another billed call on it.
-GROUNDING_REFRESH_DAYS = int(os.environ.get("INGEST_REFRESH_DAYS", "30"))
+# deploy.sh passes INGEST_REFRESH_DAYS through even when it isn't set, so
+# the deployed job sees an empty string, not a missing variable. A bare
+# int() on that crashed every run at import time (2026-12-22, and every
+# scheduled run since auto-deploy started on 2026-12-13), so empty means
+# the default here.
+GROUNDING_REFRESH_DAYS = int(os.environ.get("INGEST_REFRESH_DAYS", "").strip() or "30")
 
 # (citySlug, item_type) -> {normalized_name: item}, built lazily the first
 # time this run touches that combination. Process-local, not persisted — a
