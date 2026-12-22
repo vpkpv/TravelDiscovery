@@ -108,6 +108,9 @@ account's uid. Add any new per-user collection to `_USER_KEYED_COLLECTIONS` or
   `api/ingest/run-now.txt` and merge. When a push changes that file, the deploy workflow's last
   step runs `gcloud run jobs execute travel-ingest --async` with `INGEST_SOURCE_FILTER` set to
   those lines, for that execution only. A push that doesn't change the file runs nothing extra.
+- A `WORLD_ARTICLES` entry can carry `"countries"` to keep a regional guide to its own area:
+  candidates elsewhere are dropped before any Places call, and every run with Firestore first
+  removes venues that guide itself added outside those countries (`_purge_out_of_area`).
 
 ## Deploy
 

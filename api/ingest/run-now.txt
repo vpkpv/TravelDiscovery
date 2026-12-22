@@ -5,27 +5,7 @@
 # new batch: replace the lines below and merge. Leaving the file unchanged
 # runs nothing extra; the weekly scheduled job is separate.
 #
-# 2026-12-22: the 21 guides VP approved ("Ingest all"), est. $25-35.
-# Re-run the same day: the first run crashed at startup on an empty
-# INGEST_REFRESH_DAYS before processing anything.
-https://www.timeout.com/prague/restaurants/best-restaurants-in-prague
-https://www.timeout.com/marrakech/restaurants/best-restaurants-in-marrakech
-https://theinfatuation.com/oaxaca/guides/best-restaurants-oaxaca
-https://www.timeout.com/osaka/restaurants/must-go-restaurants-by-genre
+# 2026-12-22 (later): retry Time Out Hong Kong, the one guide of the 21
+# that returned no venues. Any run with Firestore also removes venues a
+# regional guide added outside its own countries (see _purge_out_of_area).
 https://www.timeout.com/hong-kong/restaurants/best-hong-kong-restaurants
-https://www.timeout.com/berlin/en/restaurants/best-restaurants-in-berlin
-https://www.theinfatuation.com/madrid/guides/best-madrid-restaurants
-https://theinfatuation.com/buenos-aires/guides/best-restaurants-buenos-aires
-https://www.timeout.com/cape-town/restaurants/best-restaurants-in-cape-town
-https://guide.michelin.com/tw/en/article/dining-out/best-new-restaurants-in-taiwan-2026
-https://www.opentable.com/lists/hale-aina-awards
-https://www.timeout.com/copenhagen/restaurants/best-restaurants-in-copenhagen
-https://www.the50.com/stories/News/fatih-tutak-best-istanbul-restaurants.html
-https://www.timeout.com/stockholm/restaurants/best-restaurants-in-stockholm
-https://timeout.co.il/26-most-recommended-fine-dining-restaurants-in-tel-aviv/
-https://www.timeout.com/porto/restaurants/the-best-porto-restaurants
-https://www.michelin.com/en/publications/products-and-services/michelin-guide-shanghai-jiangsu-zhejiang
-https://www.michelin.com/en/publications/products-and-services/michelin-guide-unveils-the-2027-beijing-tianjin-selection
-https://www.michelin.com/en/publications/products-and-services/the-michelin-guide-2026-toronto
-https://blog.resy.com/2026/12/houston-restaurants-2026/
-https://www.michelin.com/en/publications/products-and-services/the-new-michelin-guide-rio-de-janeiro-sao-paulo-2026
