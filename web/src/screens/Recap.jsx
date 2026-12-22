@@ -67,7 +67,7 @@ export function Recap({ state, onContinueCity, onPickCity, onEdit, onStartOver }
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 24 }}>
           {state.city && (
-            <button onClick={onContinueCity} style={primaryBtn}>Continue in {state.city}</button>
+            <button onClick={onContinueCity} style={primaryBtn}>Continue in {state.city.name}</button>
           )}
           <button onClick={onPickCity} style={state.city ? secondaryBtn : primaryBtn}>
             {state.city ? 'Pick a different city' : 'Pick a city'}
