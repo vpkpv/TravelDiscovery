@@ -4,6 +4,7 @@ import { api } from './api.js';
 import { PhoneShell } from './components/PhoneShell.jsx';
 import * as fb from './firebase.js';
 import { isNative, connectGoogleNative } from './nativeLinks.js';
+import { DeleteAccount, PrivacyLink } from './components/AccountActions.jsx';
 
 // Wraps the whole app. Three states beyond "let them through": Firebase
 // isn't configured yet (renders children unmodified — same
@@ -128,6 +129,7 @@ export function AuthGate({ children }) {
               {_ERROR_MESSAGES[authError] || 'Something went wrong signing you in — please try again.'}
             </div>
           )}
+          <PrivacyLink />
         </div>
       </PhoneShell>
     );
@@ -154,6 +156,10 @@ export function AuthGate({ children }) {
         </button>
         <div onClick={fb.signOutUser} style={{ fontSize: 13, color: theme.textFaint, cursor: 'pointer', textDecoration: 'underline' }}>
           Sign out
+        </div>
+        <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+          <PrivacyLink />
+          <DeleteAccount />
         </div>
       </div>
     </PhoneShell>

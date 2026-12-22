@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "cap:ios": "vite build && npx cap sync ios",
+    "cap:ios": "vite build && node scripts/native-config.mjs && npx cap sync ios",
     "cap:assets": "npx @capacitor/assets generate --ios --iconBackgroundColor '#FBF8F3' --iconBackgroundColorDark '#2A2420' --splashBackgroundColor '#FBF8F3' --splashBackgroundColorDark '#2A2420'"
   },
   "dependencies": {

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { theme } from '../theme.js';
 import { api, spotifyLoginUrl } from '../api.js';
 import { Chip } from '../components/Chip.jsx';
+import { DeleteAccount, PrivacyLink } from '../components/AccountActions.jsx';
+import * as fb from '../firebase.js';
 
 // Edits the same onboarding state App.jsx already persists (localStorage +
 // /api/prefs) — there's no separate "settings" storage, this just gives
@@ -175,6 +177,12 @@ export function Settings({ state, onChange, onDone, onOpenDiary }) {
           </div>
         )}
         {tokenError && <div style={{ fontSize: 13, color: theme.accentFood, marginTop: 8 }}>{tokenError}</div>}
+
+        <div style={sectionLabelStyle}>Account</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'flex-start' }}>
+          <PrivacyLink />
+          {fb.configured() && <DeleteAccount />}
+        </div>
       </div>
     </div>
   );

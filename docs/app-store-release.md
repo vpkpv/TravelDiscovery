@@ -32,8 +32,15 @@ with Xcode and a paid Apple Developer account, which cannot be done from a Linux
 - **`npx cap sync ios`** runs clean (verified in this sandbox) — it copies the web build
   into the native project and updates the Capacitor Swift Package. `npm run build` (plain
   Vite build, no Capacitor involved) also succeeds standalone.
-- **`npm run cap:ios`** script (`vite build && npx cap sync ios`): the repeatable one-liner
-  to rebuild the web bundle and refresh the native project after any `web/src` change.
+- **`npm run cap:ios`** script (`vite build && node scripts/native-config.mjs && npx cap sync ios`):
+  the repeatable one-liner to rebuild the web bundle and refresh the native project after any
+  `web/src` change. The middle step matters: on the web, `config.js` (API URL + Firebase
+  config) is injected at container startup, but the iOS app has no container, so without it
+  the native bundle ships the local-dev no-op `config.js` and points at `localhost:8000`.
+  `scripts/native-config.mjs` copies the live `https://app.traveldiscoveries.app/config.js`
+  into `dist/` (override with `NATIVE_CONFIG_URL`) and refuses to write one with an empty
+  API URL or Firebase config. Always build the iOS app through `npm run cap:ios`, never a
+  bare `vite build` + `cap sync`.
 - **`npm run cap:assets`** script: regenerates the iOS icon/launch-screen set from
   `web/assets/logo.png` if the source art ever changes.
 
@@ -72,6 +79,20 @@ Firestore-approval flow as the web app today (`api/auth.py`, `api/approve_users.
 intentional closed-pilot design, not a gap to fix, and wrapping the app natively doesn't
 change it: an unapproved user hits the same gate inside the iOS app that they'd hit on the
 web.
+
+## App Review readiness (checked against the guidelines, 2026-12-22)
+
+| Guideline | Status |
+|---|---|
+| 5.1.1(v) in-app account deletion | Done: Settings → Account → Delete my account, and on the waiting-for-approval screen. `DELETE /api/account` (`auth.delete_account`) removes every Firestore record for the uid and the Firebase Auth user. |
+| 5.1.1(i) privacy policy, in app and on the listing | Done: `web/public/privacy.html`, served at https://app.traveldiscoveries.app/privacy.html, linked from Settings and the sign-in screen. Use the same URL in App Store Connect. |
+| 2.1 demo account for the reviewer | To do at submission: preapprove a Google account for the reviewer (Admin page) and give its credentials in App Review notes. |
+| 4.8 login services (Google only) | Needed before a **public** listing: add Sign in with Apple. Needs the paid developer account (Services ID + key). Not needed for internal TestFlight. |
+| 2.2 betas belong in TestFlight | Decision (VP, 2026-12-22): start with TestFlight for the closed pilot; public listing later. |
+| 4.2 minimum functionality (wrapped website) | Risk for a public listing; the native Spotify/Google sign-in flows help. Revisit before public submission. |
+
+Decision (VP, 2026-12-22): hold off on the $99/yr Apple Developer Program until pilot testers
+are using the web app happily; then TestFlight first.
 
 ## What still requires a Mac + Xcode + a paid Apple Developer account
 

@@ -401,6 +401,70 @@ def revoke_email(email: str) -> dict:
     return {"email": email, "had_account": True, "uid": user.uid}
 
 
+# Per-user documents keyed by uid (see main.py's /api/prefs, /api/saved,
+# /api/diary, /api/dismissed) and flat collections that carry a "uid" field
+# (log_taste_edit, log_event, mint_token above).
+_USER_KEYED_COLLECTIONS = ("approved_users", "user_prefs", "saved_picks", "diary_entries", "dismissed_picks")
+_UID_FIELD_COLLECTIONS = ("taste_history", "usage_events", "api_tokens")
+
+
+def _delete_query(query) -> int:
+    """Deletes every doc a query matches, in batches under Firestore's
+    500-writes-per-batch limit. Returns how many were deleted."""
+    db = firestore_client()
+    deleted = 0
+    while True:
+        docs = list(query.limit(400).stream())
+        if not docs:
+            return deleted
+        batch = db.batch()
+        for d in docs:
+            batch.delete(d.reference)
+        batch.commit()
+        deleted += len(docs)
+
+
+def delete_account(uid: str, email: str = "") -> dict:
+    """Self-serve account deletion (App Store guideline 5.1.1(v) requires it
+    in-app for any app with sign-up). Removes everything stored for this
+    uid: approval and any pending preapproval for the email (so a deleted
+    account isn't silently let back in), prefs, saved picks, diary,
+    dismissed picks, trips (and with them any share links), taste history,
+    usage events, MCP tokens, and finally the Firebase Auth user itself.
+
+    Not the same as revoke_email, which only removes access and keeps data.
+    """
+    db = firestore_client()
+    for name in _USER_KEYED_COLLECTIONS:
+        db.collection(name).document(uid).delete()
+    if email:
+        db.collection("approved_emails").document(_normalize_email(email)).delete()
+
+    user_ref = db.collection("users").document(uid)
+    trips = _delete_query(user_ref.collection("trips"))
+    user_ref.delete()
+
+    events = 0
+    for name in _UID_FIELD_COLLECTIONS:
+        events += _delete_query(db.collection(name).where("uid", "==", uid))
+
+    _approval_cache.pop(uid, None)
+
+    auth_user_deleted = True
+    try:
+        firebase_auth.delete_user(uid)
+    except firebase_auth.UserNotFoundError:
+        pass
+    except Exception as exc:
+        # Data is already gone; a leftover Auth record holds only the
+        # Google name/email and can't get past approval again. Log it so
+        # it can be cleaned up by hand rather than failing the request.
+        log.warning("deleted data for %s but not the Firebase Auth user: %s", uid, exc)
+        auth_user_deleted = False
+
+    return {"deleted": True, "trips": trips, "records": events, "auth_user_deleted": auth_user_deleted}
+
+
 def usage_summary(email: str = "") -> list:
     """Per-approved-user activity: sign-ins, cities browsed, saves,
     booking clicks — the same data approve_users.py's `usage` command
