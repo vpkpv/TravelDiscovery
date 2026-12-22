@@ -101,13 +101,20 @@ account's uid. Add any new per-user collection to `_USER_KEYED_COLLECTIONS` or
 - `INGEST_FULL_REFRESH=true` re-runs all ~200 sources (roughly $100 of Places calls); only do
   this deliberately.
 - `INGEST_REFRESH_DAYS` (default 30) sets how old a grounding must be before it is re-checked
-  in a run that does touch that venue.
+  in a run that does touch that venue. An empty value also means 30: until 2026-12-22 deploy.sh
+  set it to an empty string, which crashed every travel-ingest run at startup, so the weekly
+  runs before then ingested nothing.
+- To ingest a batch of newly added guides now, list them (one URL per line) in
+  `api/ingest/run-now.txt` and merge. When a push changes that file, the deploy workflow's last
+  step runs `gcloud run jobs execute travel-ingest --async` with `INGEST_SOURCE_FILTER` set to
+  those lines, for that execution only. A push that doesn't change the file runs nothing extra.
 
 ## Deploy
 
 `.github/workflows/deploy.yml` runs `deploy.sh` on every push to `travel-discovery`
 (working since 2026-12-13), with `AUTH_ENABLED`, `DEPLOY_MCP` and `DEPLOY_INGEST_JOB` all
 true. It deploys travel-api, then travel-web pointed at it, then travel-mcp, then the
-travel-ingest job and its Cloud Scheduler trigger. There is no staging environment: a merge
+travel-ingest job and its Cloud Scheduler trigger, then starts a one-off ingest if
+`api/ingest/run-now.txt` changed (see Ingest runs). There is no staging environment: a merge
 goes straight to the live pilot at app.traveldiscoveries.app. Secrets are GitHub Actions
 secrets; see the comment at the top of the workflow.
