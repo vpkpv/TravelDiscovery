@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { theme } from '../theme.js';
 import { StepHeader } from '../components/StepHeader.jsx';
 import { api } from '../api.js';
+import { DateField } from '../components/DateField.jsx';
 
 // Trip planning's foundational story (see the Product Backlog artifact's
 // "Trips" epic) — dates, base address and party size, saved to
@@ -72,15 +73,15 @@ export function TripSetup({ city, onContinue, onSkip }) {
         title="Set up your trip"
         subtitle={`A few details for ${city.name} — we'll use these to time and place your picks.`}
       />
-      <div style={{ flex: 1, overflowY: 'auto', padding: '20px 26px 8px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '20px 26px 8px', display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div style={{ display: 'flex', gap: 12 }}>
-          <div style={{ flex: 1 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, color: theme.textMuted, marginBottom: 6 }}>Arrive</div>
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} style={inputStyle} />
+            <DateField value={startDate} onChange={(e) => setStartDate(e.target.value)} placeholder="Pick a date" style={inputStyle} />
           </div>
-          <div style={{ flex: 1 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, color: theme.textMuted, marginBottom: 6 }}>Depart</div>
-            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} style={inputStyle} />
+            <DateField value={endDate} onChange={(e) => setEndDate(e.target.value)} placeholder="Pick a date" style={inputStyle} />
           </div>
         </div>
         <div>
@@ -115,10 +116,11 @@ export function TripSetup({ city, onContinue, onSkip }) {
               placeholder="Venue (e.g. Walt Disney Concert Hall)"
               style={inputStyle}
             />
-            <input
+            <DateField
               type="datetime-local"
               value={anchorTime}
               onChange={(e) => setAnchorTime(e.target.value)}
+              placeholder="Date and time"
               style={inputStyle}
             />
           </div>
