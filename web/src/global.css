@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 html, body, #root { min-height: 100%; }
-html, body { overflow-x: hidden; }
+html, body { overflow-x: hidden; overflow-x: clip; }
 body {
   margin: 0;
   background:
@@ -14,6 +14,21 @@ button, [role="button"], [data-clickable="true"] { -webkit-tap-highlight-color: 
 button:focus-visible, input:focus-visible, [role="button"]:focus-visible { outline: 3px solid rgba(65, 105, 225, .35); outline-offset: 3px; }
 
 .app-shell { position: relative; overflow: hidden; }
+/* `clip` (where supported) clips like `hidden` but isn't a scroll container,
+   so iOS Safari's scroll-focused-input-into-view can't shift the whole
+   screen sideways and leave the left padding cut off. */
+@supports (overflow: clip) { .app-shell { overflow: clip; } }
+
+/* iOS Safari gives native date/time inputs an intrinsic minimum width
+   (wider than half a phone screen) and ignores width: 100% below it, so two
+   side by side ran past the right edge. Dropping the native appearance lets
+   them shrink to their container; min-height keeps an empty one from
+   collapsing, and the value is left-aligned like a text field. */
+input[type="date"], input[type="datetime-local"], input[type="time"] {
+  -webkit-appearance: none; appearance: none;
+  display: block; min-width: 0; max-width: 100%; min-height: 48px;
+}
+input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .app-shell::before {
   content: ''; position: absolute; z-index: 0; width: 22rem; height: 22rem; right: -12rem; top: -10rem;
   border-radius: 50%; background: radial-gradient(circle, rgba(255, 198, 104, .38), rgba(255, 198, 104, 0) 67%); pointer-events: none;
