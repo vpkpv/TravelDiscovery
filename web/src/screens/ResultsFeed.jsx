@@ -316,7 +316,7 @@ function TripSlots({ slots }) {
   );
 }
 
-function TripBanner({ trip, cityName }) {
+function TripBanner({ trip, cityName, savedCount }) {
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -327,10 +327,14 @@ function TripBanner({ trip, cityName }) {
   // Before-the-trip readiness snapshot (see api/main.py's
   // get_trip_scorecard) — silently stays empty on any failure, same
   // graceful-degradation stance as the saved-picks hydration above.
+  // Re-fetched on every savedCount change, not just on mount — without
+  // this, saving/unsaving a card never updated the "N picks saved" line
+  // here, since this effect only ever ran once per trip id (confirmed
+  // live: saving 2 restaurants left the banner stuck at "0 picks saved").
   useEffect(() => {
     if (!tripId) return;
     api.getTripScorecard(tripId).then(setScorecard).catch(() => {});
-  }, [tripId]);
+  }, [tripId, savedCount]);
 
   // Which of the trip's (date, daypart) blocks are actually free vs. taken
   // by the anchor event — see api/main.py's _trip_time_slots. Same silent
@@ -603,7 +607,7 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
           </div>
         </div>
 
-        <TripBanner trip={trip} cityName={city.name} />
+        <TripBanner trip={trip} cityName={city.name} savedCount={Object.values(saved).filter(Boolean).length} />
 
         {!surprise ? (
           <div style={{ display: 'flex', gap: 8, marginTop: 18, alignItems: 'center', flexWrap: 'wrap' }}>

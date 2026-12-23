@@ -13,7 +13,7 @@ export function TripSetup({ city, onContinue, onSkip }) {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [baseAddress, setBaseAddress] = useState('');
-  const [partySize, setPartySize] = useState(1);
+  const [partySize, setPartySize] = useState('1');
   // Anchor event (a concert, show, reservation — see the "Anchor event"
   // backlog story) is optional and only set once the trip itself exists,
   // since /api/trips/{id}/anchor needs a real trip id to attach to.
@@ -46,7 +46,7 @@ export function TripSetup({ city, onContinue, onSkip }) {
           start_date: startDate,
           end_date: endDate,
           base_address: baseAddress.trim(),
-          party_size: partySize,
+          party_size: Math.max(1, parseInt(partySize, 10) || 1),
         });
         createdTripRef.current = trip;
       }
@@ -100,7 +100,14 @@ export function TripSetup({ city, onContinue, onSkip }) {
             type="number"
             min={1}
             value={partySize}
-            onChange={(e) => setPartySize(Math.max(1, Number(e.target.value) || 1))}
+            // Plain string state while typing, not an immediately-clamped
+            // number — clamping empty input to 1 on every keystroke (the
+            // previous Math.max(1, Number(e.target.value) || 1)) forced
+            // the field back to "1" the instant a backspace emptied it,
+            // so there was no way to clear it and type a different value
+            // (confirmed live: the field looked stuck, unable to update).
+            onChange={(e) => setPartySize(e.target.value)}
+            onBlur={() => setPartySize((p) => String(Math.max(1, parseInt(p, 10) || 1)))}
             style={{ ...inputStyle, width: 90 }}
           />
         </div>
