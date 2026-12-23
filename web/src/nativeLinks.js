@@ -12,6 +12,21 @@ import { App as CapApp } from '@capacitor/app';
 
 export const isNative = Capacitor.isNativePlatform();
 
+// A Maps/Ticketmaster/booking link opened via Browser.open() below often
+// hands straight off to that destination's own native app through a
+// Universal Link (confirmed live: tapping a venue opens the real Google
+// Maps app, not a web page) — iOS launches it right over the in-app
+// browser sheet, which is left behind, spent and blank. Tapping back from
+// Maps returns to that orphaned sheet, not to TravelDiscovery, and it
+// looks exactly like the app itself going blank. Closing any open sheet
+// the moment the app comes back to the foreground — from Maps, from
+// Ticketmaster, from anywhere — clears it before the user ever sees it.
+if (isNative) {
+  CapApp.addListener('appStateChange', ({ isActive }) => {
+    if (isActive) Browser.close().catch(() => {});
+  });
+}
+
 // Opens a plain external link (a Maps or booking-provider URL) — the
 // in-app system browser on native, a normal new tab on web.
 export function openExternal(url) {
