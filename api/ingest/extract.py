@@ -133,27 +133,27 @@ Transcript:
 # in: "the host actually visits" doesn't fit a written best-of article, and
 # an article is structured very differently from a spoken transcript (an
 # explicit list/ranking rather than a narrated visit).
-ARTICLE_PROMPT_TEMPLATE = """You are extracting real restaurant recommendations from a food/\
-travel publication's article. The article is about food in {city}.
+ARTICLE_PROMPT_TEMPLATE = """You are extracting real {venue_singular} recommendations from a food/\
+travel publication's article. The article is about {venue_plural} in {city}.
 
-Read the article text below and extract every specific, named restaurant it recommends or \
+Read the article text below and extract every specific, named {venue_singular} it recommends or \
 features — not generic dish names, not neighborhoods, only real business names. An article \
-like this often covers several restaurants: keep each one's own details strictly separate. A \
-dish, cuisine, or specialty the article mentions for one restaurant (or as a general remark \
-about the city's food scene) belongs ONLY to that restaurant — never attach it to a different \
+like this often covers several {venue_plural}: keep each one's own details strictly separate. A \
+dish, cuisine, or specialty the article mentions for one {venue_singular} (or as a general remark \
+about the city's scene) belongs ONLY to that {venue_singular} — never attach it to a different \
 one just because it's thematically related or a famous local dish in that city.
 
 For each one, provide:
 - why: a short one-sentence line explaining what makes it worth visiting, grounded only in \
-what the article actually says about THIS SPECIFIC restaurant — never invent a detail, and \
-never borrow one said about a different restaurant in the same article. Write it in English \
+what the article actually says about THIS SPECIFIC {venue_singular} — never invent a detail, and \
+never borrow one said about a different {venue_singular} in the same article. Write it in English \
 even if the article itself is in another language (confirmed live: a French Time Out Paris \
 article needs this spelled out explicitly, not assumed).
 - {cuisine_instruction}
 - {credential_instruction}
 - {area_instruction}
 
-If no real restaurants are named, return an empty list.
+If no real {venue_plural} are named, return an empty list.
 
 Article:
 {article_text}
@@ -211,6 +211,7 @@ _VENUE_KIND_WORDS = {
     "bar": {"singular": "bar", "plural": "bars", "plural_title": "Bars"},
     "winery": {"singular": "winery", "plural": "wineries", "plural_title": "Wineries"},
     "brewery": {"singular": "brewery", "plural": "breweries", "plural_title": "Breweries"},
+    "music": {"singular": "live-music venue", "plural": "live-music venues", "plural_title": "Live Music Venues"},
 }
 
 WORLD_ARTICLE_PROMPT_TEMPLATE = """You are extracting a ranked or curated list of top {venue_plural} \
@@ -297,17 +298,22 @@ def extract_venues(transcript: str, city: str) -> list:
     ))
 
 
-def extract_venues_from_article(article_text: str, city: str) -> list:
+def extract_venues_from_article(article_text: str, city: str, kind: str = "restaurant") -> list:
     """Same contract as extract_venues() but for a scraped article's text
     instead of a video transcript — see ARTICLE_PROMPT_TEMPLATE and
-    ingest/scrape_articles.py.
+    ingest/scrape_articles.py. `kind` — same purpose as
+    extract_world_venues' own `kind`: swaps the prompt's noun (restaurant,
+    bar, live-music venue, ...) via _VENUE_KIND_WORDS, for a single-city
+    article about something other than restaurants.
     """
     if not configured() or not article_text.strip():
         return []
+    words = _VENUE_KIND_WORDS.get(kind, _VENUE_KIND_WORDS["restaurant"])
     return _extract(ARTICLE_PROMPT_TEMPLATE.format(
         city=city, article_text=article_text[:60000],
         cuisine_instruction=_CUISINE_INSTRUCTION, credential_instruction=_CREDENTIAL_INSTRUCTION,
         area_instruction=_AREA_INSTRUCTION,
+        venue_singular=words["singular"], venue_plural=words["plural"], venue_plural_title=words["plural_title"],
     ))
 
 

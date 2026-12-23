@@ -1083,6 +1083,22 @@ ARTICLES = [
         "city": "Houston",
         "source": "Resy — Houston Restaurants 2026",
     },
+    # URL surfaced directly in a WebSearch result's structured links,
+    # 2026-12-23 — added at user request after Muse recommended Jazzatlán
+    # Capital and Parker & Lenox for a Roma Norte trip, which turned up
+    # neither venue (confirmed real via Time Out Mexico, Mexico News Daily,
+    # Culture Trip, CDMX Secreta and the city's own tourism site) — Mexico
+    # City had no dedicated live-music source at all before this, only
+    # food ones, so music picks there were 100% live Gemini guesswork.
+    # "kind": "music" tags these for the Music tab, not Food (first
+    # single-city ARTICLES entry to use `kind` — see pipeline.ingest_article
+    # and extract.extract_venues_from_article).
+    {
+        "url": "https://www.timeoutmexico.mx/ciudad-de-mexico/musica/10-lugares-con-musica-en-vivo-que-debes-conocer",
+        "city": "Mexico City",
+        "source": "Time Out Mexico — 10 Live Music Venues in CDMX",
+        "kind": "music",
+    },
 ]
 
 # Same manual-vetting principle as ARTICLES above, but for a multi-city
@@ -2103,7 +2119,7 @@ async def main():
         # restaurants directly (see ingest_article_via_chefs and its first
         # live use, the Time Out Mexico CDMX entry below).
         ingest_fn = ingest_article_via_chefs if a.get("mode") == "chefs" else ingest_article
-        items = await ingest_fn(a["url"], a["city"], a["source"], CITY_COUNTRIES.get(a["city"], ""), db=db)
+        items = await ingest_fn(a["url"], a["city"], a["source"], CITY_COUNTRIES.get(a["city"], ""), db=db, kind=a.get("kind", "restaurant"))
         print(f"  -> {len(items)} grounded venue(s)", file=sys.stderr)
         if not items:
             blocked_count += 1

@@ -147,19 +147,23 @@ async def ingest_video(video_id: str, city: str, source_label: str, country: str
     return grounded
 
 
-async def ingest_article(url: str, city: str, source_label: str, country: str = "", db=None) -> list:
+async def ingest_article(url: str, city: str, source_label: str, country: str = "", db=None, kind: str = "restaurant") -> list:
     """Same contract as ingest_video() (real venue dicts, missing only an
     id) but sourced from a scraped article — an Eater "Best New
     Restaurants," a Condé Nast Traveler city guide, etc. — instead of a
     YouTube transcript. See scrape_articles.scrape_url and extract.
-    extract_venues_from_article. `db` — see ingest_video.
+    extract_venues_from_article. `kind` — same purpose as
+    ingest_world_article's own `kind`: tags these as a type other than
+    "food" (e.g. "music" for a single-city live-music guide) via
+    _TYPE_BY_KIND. `db` — see ingest_video.
     """
     article_text = scrape_url(url)
     if not article_text:
         return []
 
-    candidates = extract_venues_from_article(article_text, city)
+    candidates = extract_venues_from_article(article_text, city, kind=kind)
     known = _known_venues(db, city)
+    venue_type = _TYPE_BY_KIND.get(kind, "food")
 
     grounded = []
     for candidate in candidates:
@@ -177,7 +181,7 @@ async def ingest_article(url: str, city: str, source_label: str, country: str = 
         if not ground:
             continue
         grounded.append({
-            "type": "food",
+            "type": venue_type,
             "name": candidate["name"],
             "meta": source_label,
             "rating": ground.get("rating"),
@@ -195,12 +199,16 @@ async def ingest_article(url: str, city: str, source_label: str, country: str = 
     return grounded
 
 
-async def ingest_article_via_chefs(url: str, city: str, source_label: str, country: str = "", db=None) -> list:
+async def ingest_article_via_chefs(url: str, city: str, source_label: str, country: str = "", db=None, kind: str = "restaurant") -> list:
     """Same contract as ingest_article(), but for a source that names
     chefs rather than listing restaurants directly — a city-ranking piece
     that credits a few standout chefs instead of running a venue-by-venue
     list (confirmed live: a Time Out Mexico CDMX article, see run.py's
-    ARTICLES "mode": "chefs" entries). Each extracted chef name is
+    ARTICLES "mode": "chefs" entries). `kind` is accepted only so run.py's
+    shared ARTICLES call site can pass it unconditionally — a chef is
+    always resolved to their own restaurant, so this is always "restaurant"
+    in practice and the argument is otherwise unused here. Each extracted
+    chef name is
     resolved to a real restaurant via places.find_chef_venues — the same
     two-step own-restaurant-or-similar-style resolution FavoriteChefs.jsx's
     manually-typed chef names go through.
@@ -272,7 +280,7 @@ async def ingest_article_via_chefs(url: str, city: str, source_label: str, count
 # the kind every prior world-list source was, stored as "food"; "bar" is a
 # genuinely different displayed category (see places.find_bars_venues and
 # ResultsFeed.jsx's Bars tab), not a food subtype.
-_TYPE_BY_KIND = {"restaurant": "food", "bar": "bar", "winery": "winery", "brewery": "brewery"}
+_TYPE_BY_KIND = {"restaurant": "food", "bar": "bar", "winery": "winery", "brewery": "brewery", "music": "music"}
 
 # Curated city name -> country, so a world-article candidate whose city
 # shares a name with one of this app's own curated CITIES (api/data.py)
