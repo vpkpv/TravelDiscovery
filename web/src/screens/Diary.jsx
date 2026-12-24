@@ -23,6 +23,7 @@ export function Diary({ onDone }) {
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [photoFiles, setPhotoFiles] = useState([]); // staged File objects, uploaded only once the entry itself exists
   const [photoPreviews, setPhotoPreviews] = useState([]); // matching object URLs, for a thumbnail row while still editing
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     api.getDiary()
@@ -102,7 +103,16 @@ export function Diary({ onDone }) {
 
   const submit = async () => {
     const trimmedName = name.trim();
-    if (!trimmedName) return;
+    // Every call to api.addDiaryEntry mints a brand-new entry_id server
+    // side — there's nothing idempotent about it, so a second tap while
+    // the first is still in flight (or that looked like it failed when it
+    // actually hadn't yet) creates a genuine second record, not a retry of
+    // the same one (confirmed live: several taps on one slow save produced
+    // several diary entries for the same visit). Ignoring re-entrant taps
+    // here is the fix; resetForm() below still only fires after a real
+    // success, so a tap that's actually needed as a retry still works.
+    if (!trimmedName || saving) return;
+    setSaving(true);
     const entry = {
       name: trimmedName,
       city: city.trim(),
@@ -134,6 +144,8 @@ export function Diary({ onDone }) {
       resetForm();
     } catch {
       setError("Couldn't save that entry — check your connection and try again.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -295,14 +307,15 @@ export function Diary({ onDone }) {
 
             <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
               <div
-                onClick={submit}
+                onClick={saving ? undefined : submit}
                 style={{
                   flex: 1, textAlign: 'center', background: `linear-gradient(135deg, ${theme.accentFood}, ${theme.berry})`,
-                  color: theme.white, borderRadius: 14, padding: '12px', fontWeight: 600, fontSize: 14.5, cursor: 'pointer',
-                  opacity: name.trim() ? 1 : 0.5,
+                  color: theme.white, borderRadius: 14, padding: '12px', fontWeight: 600, fontSize: 14.5,
+                  cursor: saving ? 'default' : 'pointer',
+                  opacity: saving ? 0.7 : name.trim() ? 1 : 0.5,
                 }}
               >
-                Save entry
+                {saving ? 'Saving…' : 'Save entry'}
               </div>
               <div onClick={resetForm} style={{ textAlign: 'center', color: theme.textMuted, borderRadius: 14, padding: '12px 18px', fontWeight: 600, fontSize: 14.5, cursor: 'pointer' }}>
                 Cancel
