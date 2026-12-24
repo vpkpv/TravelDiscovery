@@ -21,6 +21,7 @@ import hashlib
 import logging
 import os
 import secrets
+import threading
 import time
 
 import firebase_admin
@@ -34,12 +35,6 @@ log = logging.getLogger("auth")
 _app = None
 _db = None
 
-# Tasks fired by _fire_and_forget below, kept alive only so asyncio
-# doesn't garbage-collect a still-running task out from under it — asyncio
-# makes no guarantee a task survives if nothing holds a reference to it.
-_background_tasks: set = set()
-
-
 def _fire_and_forget(fn, *args) -> None:
     """Runs a blocking (Firestore) call in a worker thread without
     awaiting it — for the handful of functions below (touch_last_active,
@@ -50,13 +45,21 @@ def _fire_and_forget(fn, *args) -> None:
     whole app otherwise runs on. That doesn't just risk this one
     request's latency — FastAPI's event loop is single-threaded, so a
     slow Firestore round-trip here stalls *every* other in-flight
-    request on this worker for the same duration. Requires a running
-    event loop (true at every real call site: these only ever run
-    inside an async request handler).
+    request on this worker for the same duration.
+    Plain threading, not asyncio.create_task(asyncio.to_thread(...)) (the
+    original version of this function) — that requires a running event
+    loop *in the calling thread*, which several real call sites don't have:
+    add_diary_entry, save_item and dismiss_item in main.py are plain `def`
+    endpoints, which FastAPI runs in a worker thread with no event loop of
+    its own, not inside the main event loop. There, asyncio.create_task
+    raised RuntimeError("no running event loop") — after the Firestore
+    write those functions actually care about had already gone through —
+    turning a real success into a 500 the client saw as a failure
+    (confirmed live: a diary save reported as "couldn't save" while
+    actually creating the entry, on every single attempt). A daemon thread
+    needs no event loop in any thread to start one.
     """
-    task = asyncio.create_task(asyncio.to_thread(fn, *args))
-    _background_tasks.add(task)
-    task.add_done_callback(_background_tasks.discard)
+    threading.Thread(target=fn, args=args, daemon=True).start()
 
 
 def _ensure_initialized():

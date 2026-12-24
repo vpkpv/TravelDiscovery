@@ -337,6 +337,12 @@ export function Diary({ onDone }) {
                 <div style={{ fontSize: 13, color: theme.textFaint, marginTop: 2 }}>
                   {[e.city, e.visited_at].filter(Boolean).join(' · ')}
                 </div>
+                {/* Not shown anywhere before this — a "check in nearby" entry
+                    fills addr but leaves city blank, so without this line
+                    that entry showed only a date, nothing identifying which
+                    place it actually was (confirmed live: no way to tell
+                    several same-day entries apart, or see this was stored). */}
+                {e.addr && <div style={{ fontSize: 12, color: theme.textFaint, marginTop: 1 }}>{e.addr}</div>}
               </div>
               <span onClick={() => removeEntry(e.id)} style={{ cursor: 'pointer', color: theme.textFaint, fontWeight: 700, padding: 4 }}>×</span>
             </div>
