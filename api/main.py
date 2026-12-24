@@ -1448,7 +1448,16 @@ async def add_diary_photo(entry_id: str, file: UploadFile = File(...), user: dic
     blob_name = f"{user['uid']}/{entry_id}/{secrets.token_urlsafe(12)}{ext}"
     blob = bucket.blob(blob_name)
     blob.upload_from_file(file.file, content_type=file.content_type or "image/jpeg")
-    blob.make_public()
+    # No blob.make_public() — the bucket has uniform bucket-level access
+    # (see deploy.sh), which disables per-object ACLs entirely; calling it
+    # raises (400: "Cannot use ACL API when uniform bucket-level access is
+    # enabled"), after the upload above had already succeeded. That silent,
+    # swallowed-by-the-caller failure (confirmed live: an entry saved fine,
+    # a photo genuinely uploaded, but never appeared anywhere) is exactly
+    # why this never reached the line below. Public read here instead comes
+    # from a bucket-level IAM binding (allUsers: objectViewer, granted once
+    # in deploy.sh) — blob.public_url below is just a URL string, unrelated
+    # to ACLs, so it's still correct without the call that used to precede it.
     ref = auth.firestore_client().collection("diary_entries").document(user["uid"])
     ref.update({f"items.{entry_id}.photos": firestore.ArrayUnion([blob.public_url])})
     return {"ok": True, "url": blob.public_url}

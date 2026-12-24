@@ -151,8 +151,10 @@ if [ "${AUTH_ENABLED:-}" = "true" ]; then
   # to actually store the files — Firestore's 1MB-per-document limit rules
   # it out directly. One bucket per project, named off PROJECT_ID so it
   # never collides with anyone else's; idempotent, like the TTL policy
-  # above. Uniform bucket-level access (not per-object ACLs) is what lets
-  # blob.make_public() in main.py just work without extra per-call setup.
+  # above. Uniform bucket-level access means no per-object ACLs — public
+  # read is granted once here, at the bucket level, not per upload (main.py
+  # doesn't and can't call blob.make_public(): that's exactly the ACL API
+  # this access mode disables).
   #
   # Every gcloud call below is wrapped in its own check rather than left to
   # `set -e` — this needs roles/storage.admin on top of what every other
@@ -178,7 +180,10 @@ if [ "${AUTH_ENABLED:-}" = "true" ]; then
     fi
     if gcloud storage buckets add-iam-policy-binding "gs://${DIARY_PHOTOS_BUCKET}" \
         --member "serviceAccount:${API_SA}" \
-        --role "roles/storage.objectAdmin" >/dev/null 2>&1; then
+        --role "roles/storage.objectAdmin" >/dev/null 2>&1 \
+      && gcloud storage buckets add-iam-policy-binding "gs://${DIARY_PHOTOS_BUCKET}" \
+        --member "allUsers" \
+        --role "roles/storage.objectViewer" >/dev/null 2>&1; then
       gcloud run services update travel-api \
         --region "$REGION" \
         --update-env-vars "DIARY_PHOTOS_BUCKET=${DIARY_PHOTOS_BUCKET}" \
@@ -195,6 +200,7 @@ if [ "${AUTH_ENABLED:-}" = "true" ]; then
     echo "Diary photo uploads will 404 until it's set up manually:"
     echo "  gcloud storage buckets create gs://${DIARY_PHOTOS_BUCKET} --location $REGION --uniform-bucket-level-access"
     echo "  gcloud storage buckets add-iam-policy-binding gs://${DIARY_PHOTOS_BUCKET} --member serviceAccount:<travel-api's SA> --role roles/storage.objectAdmin"
+    echo "  gcloud storage buckets add-iam-policy-binding gs://${DIARY_PHOTOS_BUCKET} --member allUsers --role roles/storage.objectViewer"
     echo "  gcloud run services update travel-api --region $REGION --update-env-vars DIARY_PHOTOS_BUCKET=${DIARY_PHOTOS_BUCKET}"
   fi
 fi
