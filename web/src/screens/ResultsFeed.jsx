@@ -638,24 +638,32 @@ export function ResultsFeed({ city, musicGenre = '', favoriteChefs = [], cuisine
         <TripBanner trip={trip} cityName={city.name} savedCount={Object.values(saved).filter(Boolean).length} />
 
         {!surprise ? (
-          <div style={{ display: 'flex', gap: 8, marginTop: 18, alignItems: 'center', flexWrap: 'wrap' }}>
-            {['all', 'food', 'music', 'bar', 'winery', 'brewery'].map((f) => (
-              <div
-                key={f}
-                onClick={() => setFilter(f)}
-                style={{
-                  padding: '9px 14px', borderRadius: 14, fontSize: 13, fontWeight: 700, cursor: 'pointer',
-                  background: filter === f ? (f === 'food' ? `linear-gradient(135deg, ${theme.accentFood}, ${theme.berry})` : f === 'music' ? theme.accentMusic : f === 'bar' ? theme.accentBar : f === 'winery' ? theme.accentWinery : f === 'brewery' ? theme.accentBrewery : theme.text) : theme.card,
-                  color: filter === f ? theme.white : theme.text,
-                  border: filter === f ? 'none' : `1px solid ${theme.border}`,
-                }}
-              >
-                {f === 'bar' ? 'Bars' : f === 'winery' ? 'Wineries' : f === 'brewery' ? 'Breweries' : f === 'all' ? 'All' : f === 'food' ? 'Food' : 'Music'}
-              </div>
-            ))}
+          <div style={{ marginTop: 18 }}>
+            {/* Scrolls horizontally instead of wrapping to a second line —
+                six tabs plus the surprise-shuffle pill below never all fit
+                one row on a phone-width screen, and wrapping read as messy
+                (confirmed live). A swipeable single row is the standard
+                mobile pattern for a filter-chip set that doesn't fit. */}
+            <div className="td-scrollbar" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+              {['all', 'food', 'music', 'bar', 'winery', 'brewery'].map((f) => (
+                <div
+                  key={f}
+                  onClick={() => setFilter(f)}
+                  style={{
+                    flexShrink: 0, whiteSpace: 'nowrap',
+                    padding: '9px 14px', borderRadius: 14, fontSize: 13, fontWeight: 700, cursor: 'pointer',
+                    background: filter === f ? (f === 'food' ? `linear-gradient(135deg, ${theme.accentFood}, ${theme.berry})` : f === 'music' ? theme.accentMusic : f === 'bar' ? theme.accentBar : f === 'winery' ? theme.accentWinery : f === 'brewery' ? theme.accentBrewery : theme.text) : theme.card,
+                    color: filter === f ? theme.white : theme.text,
+                    border: filter === f ? 'none' : `1px solid ${theme.border}`,
+                  }}
+                >
+                  {f === 'bar' ? 'Bars' : f === 'winery' ? 'Wineries' : f === 'brewery' ? 'Breweries' : f === 'all' ? 'All' : f === 'food' ? 'Food' : 'Music'}
+                </div>
+              ))}
+            </div>
             <div
               onClick={() => rollSurprise(0)}
-              style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, background: theme.chipBg, borderRadius: 14, padding: '8px 12px', cursor: 'pointer' }}
+              style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 6, background: theme.chipBg, borderRadius: 14, padding: '8px 12px', cursor: 'pointer' }}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={theme.chipText} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 3l1.9 4.6L18 9l-4.1 1.4L12 15l-1.9-4.6L6 9l4.1-1.4z" />
