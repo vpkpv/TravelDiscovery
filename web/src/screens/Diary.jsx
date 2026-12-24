@@ -18,6 +18,11 @@ export function Diary({ onDone }) {
   const [rating, setRating] = useState(0);
   const [notes, setNotes] = useState('');
   const [purchases, setPurchases] = useState([]); // [{name, price, quantity}]
+  const [addr, setAddr] = useState(''); // filled by "check in nearby" below, or left blank for a manually-typed entry
+  const [nearby, setNearby] = useState(null); // null = not searching, [] = no results, [...] = candidates to pick from
+  const [nearbyLoading, setNearbyLoading] = useState(false);
+  const [photoFiles, setPhotoFiles] = useState([]); // staged File objects, uploaded only once the entry itself exists
+  const [photoPreviews, setPhotoPreviews] = useState([]); // matching object URLs, for a thumbnail row while still editing
 
   useEffect(() => {
     api.getDiary()
@@ -32,13 +37,66 @@ export function Diary({ onDone }) {
     setPurchases(purchases.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
   const removePurchase = (i) => setPurchases(purchases.filter((_, idx) => idx !== i));
 
+  // Lets a check-in confirm "I'm here" with a tap instead of typing a name
+  // and city by hand — real, grounded nearby places (see api/places.py's
+  // find_nearby_places), not a free-text guess. Geolocation itself is
+  // browser-mediated (the permission prompt, GPS fix) — nothing here can
+  // speed that up, only react to what it returns.
+  const checkInNearby = () => {
+    setNearby([]);
+    setNearbyLoading(true);
+    setError('');
+    if (!navigator.geolocation) {
+      setNearbyLoading(false);
+      setError("This browser can't share your location — type the name in instead.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        api.nearbyPlaces(pos.coords.latitude, pos.coords.longitude)
+          .then((d) => setNearby(d.places || []))
+          .catch(() => setError("Couldn't look up nearby places — check your connection."))
+          .finally(() => setNearbyLoading(false));
+      },
+      () => {
+        setNearbyLoading(false);
+        setError("Couldn't get your location — check Settings > Privacy > Location Services, or type the name in instead.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+  const pickNearby = (place) => {
+    setName(place.name);
+    setAddr(place.addr || '');
+    setNearby(null);
+  };
+
+  const addPhotos = (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    setPhotoFiles((f) => [...f, ...files]);
+    setPhotoPreviews((p) => [...p, ...files.map((f) => URL.createObjectURL(f))]);
+  };
+  const removePhoto = (i) => {
+    setPhotoFiles((f) => f.filter((_, idx) => idx !== i));
+    setPhotoPreviews((p) => {
+      URL.revokeObjectURL(p[i]);
+      return p.filter((_, idx) => idx !== i);
+    });
+  };
+
   const resetForm = () => {
     setName('');
     setCity('');
+    setAddr('');
     setVisitedAt(new Date().toISOString().slice(0, 10));
     setRating(0);
     setNotes('');
     setPurchases([]);
+    setNearby(null);
+    photoPreviews.forEach((u) => URL.revokeObjectURL(u));
+    setPhotoFiles([]);
+    setPhotoPreviews([]);
     setAdding(false);
   };
 
@@ -48,6 +106,7 @@ export function Diary({ onDone }) {
     const entry = {
       name: trimmedName,
       city: city.trim(),
+      addr: addr.trim(),
       visited_at: visitedAt,
       rating: rating || null,
       notes: notes.trim(),
@@ -57,7 +116,21 @@ export function Diary({ onDone }) {
     };
     try {
       const { entry_id } = await api.addDiaryEntry(entry);
-      setEntries([...(entries || []), { id: entry_id, ...entry }]);
+      // Uploaded one at a time, after the entry exists — the endpoint
+      // needs a real entry_id to attach each photo to (see api/main.py's
+      // POST /api/diary/{entry_id}/photo). Best-effort per file: one
+      // failing (a dropped connection mid-upload) shouldn't lose the
+      // entry itself or the photos that did make it.
+      const photos = [];
+      for (const file of photoFiles) {
+        try {
+          const { url } = await api.uploadDiaryPhoto(entry_id, file);
+          photos.push(url);
+        } catch {
+          // best-effort — see comment above
+        }
+      }
+      setEntries([...(entries || []), { id: entry_id, ...entry, photos }]);
       resetForm();
     } catch {
       setError("Couldn't save that entry — check your connection and try again.");
@@ -103,8 +176,30 @@ export function Diary({ onDone }) {
           </div>
         ) : (
           <div style={{ marginTop: 20, background: theme.card, border: `1px solid ${theme.border}`, borderRadius: 16, padding: 16, boxShadow: theme.shadowCard }}>
-            <div style={sectionLabelStyle}>Where</div>
+            <div style={{ ...sectionLabelStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span>Where</span>
+              <span onClick={checkInNearby} style={{ cursor: 'pointer', color: theme.accentFood, fontWeight: 600, fontSize: 13, textTransform: 'none', letterSpacing: 0 }}>
+                📍 Check in nearby
+              </span>
+            </div>
+            {nearbyLoading && <div style={{ fontSize: 13.5, color: theme.textFaint, marginBottom: 8 }}>Finding places near you…</div>}
+            {nearby !== null && !nearbyLoading && (
+              <div style={{ marginBottom: 10 }}>
+                {nearby.length === 0 && <div style={{ fontSize: 13.5, color: theme.textFaint, marginBottom: 8 }}>Nothing found nearby — type the name in instead.</div>}
+                {nearby.map((p) => (
+                  <div
+                    key={p.place_id}
+                    onClick={() => pickNearby(p)}
+                    style={{ padding: '10px 12px', borderRadius: 12, background: theme.chipBg, marginBottom: 6, cursor: 'pointer' }}
+                  >
+                    <div style={{ fontWeight: 600, fontSize: 14.5 }}>{p.name}</div>
+                    <div style={{ fontSize: 12.5, color: theme.textFaint, marginTop: 1 }}>{p.addr}</div>
+                  </div>
+                ))}
+              </div>
+            )}
             <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="Restaurant, winery, bar..." />
+            {addr && <div style={{ fontSize: 12.5, color: theme.textFaint, marginTop: 4 }}>{addr}</div>}
             <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
               <input style={inputStyle} value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" />
               <input style={{ ...inputStyle, maxWidth: 160 }} type="date" value={visitedAt} onChange={(e) => setVisitedAt(e.target.value)} />
@@ -165,6 +260,39 @@ export function Diary({ onDone }) {
               </div>
             ))}
 
+            <div style={sectionLabelStyle}>Photos (optional)</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {photoPreviews.map((src, i) => (
+                <div key={src} style={{ position: 'relative', width: 64, height: 64 }}>
+                  <img src={src} alt="" style={{ width: 64, height: 64, borderRadius: 10, objectFit: 'cover', display: 'block' }} />
+                  <div
+                    onClick={() => removePhoto(i)}
+                    style={{
+                      position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: 10,
+                      background: theme.ink, color: theme.white, fontSize: 12, fontWeight: 700, lineHeight: '20px',
+                      textAlign: 'center', cursor: 'pointer',
+                    }}
+                  >
+                    ×
+                  </div>
+                </div>
+              ))}
+              <label
+                style={{
+                  width: 64, height: 64, borderRadius: 10, border: `1.5px dashed ${theme.border}`,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+                  color: theme.textFaint, fontSize: 24, fontWeight: 300,
+                }}
+              >
+                +
+                <input
+                  type="file" accept="image/*" capture="environment" multiple
+                  onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }}
+                  style={{ display: 'none' }}
+                />
+              </label>
+            </div>
+
             <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
               <div
                 onClick={submit}
@@ -209,6 +337,13 @@ export function Diary({ onDone }) {
               </div>
             )}
             {e.notes && <div style={{ fontSize: 13.5, color: theme.textMuted, marginTop: 6 }}>{e.notes}</div>}
+            {!!(e.photos && e.photos.length) && (
+              <div style={{ display: 'flex', gap: 6, marginTop: 8, overflowX: 'auto' }}>
+                {e.photos.map((src) => (
+                  <img key={src} src={src} alt="" style={{ width: 64, height: 64, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
+                ))}
+              </div>
+            )}
             {!!(e.purchases && e.purchases.length) && (
               <div style={{ marginTop: 8, borderTop: `1px solid ${theme.border}`, paddingTop: 8 }}>
                 {e.purchases.map((p, i) => (

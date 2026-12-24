@@ -10,9 +10,11 @@ name: Deploy to Cloud Run
 # 1. A GCP service account for this workflow, with these roles on the
 #    gen-lang-client-0529555554 project: Cloud Run Admin, Cloud Build
 #    Editor, Service Account User, Cloud Datastore User (Firestore — same
-#    role travel-api's own service account needs), and (only if
-#    DEPLOY_INGEST_JOB is true) Cloud Scheduler Admin + the ability to
-#    create the travel-ingest-scheduler service account deploy.sh creates.
+#    role travel-api's own service account needs), Storage Admin (creates
+#    and IAMs the diary-photos bucket whenever AUTH_ENABLED is true — see
+#    deploy.sh's diary-photos block), and (only if DEPLOY_INGEST_JOB is
+#    true) Cloud Scheduler Admin + the ability to create the
+#    travel-ingest-scheduler service account deploy.sh creates.
 #      gcloud iam service-accounts create github-deployer \
 #        --display-name "GitHub Actions deploy"
 #      gcloud projects add-iam-policy-binding gen-lang-client-0529555554 \
@@ -20,7 +22,7 @@ name: Deploy to Cloud Run
 #        --role "roles/run.admin"
 #      # ...repeat --role for roles/cloudbuild.builds.editor,
 #      # roles/iam.serviceAccountUser, roles/datastore.user,
-#      # roles/cloudscheduler.admin
+#      # roles/storage.admin, roles/cloudscheduler.admin
 #      gcloud iam service-accounts keys create key.json \
 #        --iam-account github-deployer@gen-lang-client-0529555554.iam.gserviceaccount.com
 # 2. In the GitHub repo -> Settings -> Secrets and variables -> Actions,

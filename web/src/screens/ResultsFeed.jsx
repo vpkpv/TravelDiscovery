@@ -57,6 +57,22 @@ function mapsUrl(item) {
 // a credential badge alone doesn't show. A live Gemini-suggestion
 // fallback or the curated seed set has neither, so this returns '' and
 // the meta line below just stays plain, unclickable text.
+// Flags a bar/winery/brewery that's also a live-music spot (a jazz bar, a
+// winery with a weekend band, etc.) — these only ever carry one `type`, so
+// without this there's no way to tell one apart from an ordinary bar short
+// of switching to the Music tab and cross-checking by name, which is
+// exactly what prompted this (a Puebla trip, several categories, "too
+// crammed" to check each one for overlap). A plain keyword check against
+// the venue's own why/credential text rather than a real tag, since
+// nothing upstream (ingest or the live Gemini suggestions) currently
+// records "also has live music" as its own field — cheap to add here,
+// cheap to replace later if a real tag shows up.
+const LIVE_MUSIC_WORDS = /live music|live band|live jazz|live blues|jazz night|open mic|house band|resident (band|musicians?)/i;
+function hasLiveMusic(item) {
+  if (!['bar', 'winery', 'brewery'].includes(item.type)) return false;
+  return LIVE_MUSIC_WORDS.test(`${item.why || ''} ${item.credential || ''}`);
+}
+
 function sourceUrl(item) {
   if (item.source_url) return item.source_url;
   if (item.source_video_id) return `https://www.youtube.com/watch?v=${item.source_video_id}`;
@@ -195,6 +211,18 @@ function ResultCard({ item, saved, onToggleSave, onDismiss, country }) {
               <circle cx="12" cy="8" r="6" /><path d="M8 13l-3 8 7-3 7 3-3-8" />
             </svg>
             {item.credential}
+          </div>
+        )}
+        {hasLiveMusic(item) && (
+          <div style={{
+            display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 5, marginLeft: item.credential ? 6 : 0,
+            background: theme.accentMusicSoft, color: theme.accentMusic, padding: '3px 9px', borderRadius: 10,
+            fontWeight: 600, fontSize: 12,
+          }}>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
+            </svg>
+            Live music
           </div>
         )}
         {sourceUrl(item) ? (

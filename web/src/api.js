@@ -37,6 +37,19 @@ async function del(path) {
   return res.json();
 }
 
+// Separate from post() above — a diary photo is a file, not JSON, so this
+// sends multipart/form-data and deliberately omits a Content-Type header
+// (fetch sets its own, boundary included, only when left out entirely).
+async function postFile(path, file) {
+  const token = await getIdToken();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const body = new FormData();
+  body.append('file', file);
+  const res = await fetch(`${BASE}${path}`, { method: 'POST', headers, body });
+  if (!res.ok) throw new Error(`${path} -> ${res.status}`);
+  return res.json();
+}
+
 export const spotifyLoginUrl = `${BASE}/auth/spotify/login`;
 
 // /api/photo proxies Places photos server-side (see main.py) so the
@@ -74,6 +87,8 @@ export const api = {
   addDiaryEntry: (entry) => post('/api/diary', { entry }),
   editDiaryEntry: (entryId, entry) => put(`/api/diary/${encodeURIComponent(entryId)}`, { entry }),
   deleteDiaryEntry: (entryId) => del(`/api/diary/${encodeURIComponent(entryId)}`),
+  uploadDiaryPhoto: (entryId, file) => postFile(`/api/diary/${encodeURIComponent(entryId)}/photo`, file),
+  nearbyPlaces: (lat, lng) => get(`/api/nearby?lat=${lat}&lng=${lng}`),
   // Not wanted, ever — hidden from this account's results everywhere (see
   // api/main.py's /api/dismissed and the dismissed_picks filter it applies
   // inside get_results/get_surprise), not just removed from the current list.

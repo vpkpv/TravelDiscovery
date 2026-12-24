@@ -687,6 +687,51 @@ async def _fetch_winery_venues(city: str, country: str) -> Optional[list]:
     return out
 
 
+async def find_nearby_places(lat: float, lng: float, radius_m: float = 200, limit: int = 8) -> list:
+    """Real, Places-sourced venues near a live GPS position — lets a diary
+    check-in confirm "I'm here" with a tap instead of typing a name and
+    city by hand (see Diary.jsx). Deliberately not cached like the
+    find_*_venues functions above: this is keyed off the user's current
+    location at the moment they tap "check in nearby," not a stable city
+    name, so there's no cache key worth keeping, and it's a rare,
+    explicitly user-initiated call rather than something fired on every
+    feed load. No type/country filter either — a check-in can genuinely
+    be anywhere (a restaurant, a bar, a hotel), unlike the category-
+    specific functions above.
+    """
+    if not configured():
+        return []
+    data = await _post(
+        "places:searchNearby",
+        {
+            "maxResultCount": limit,
+            "locationRestriction": {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": radius_m}},
+        },
+        field_mask="places.id,places.formattedAddress,places.rating,places.businessStatus,places.displayName,places.photos,places.location",
+    )
+    if data is None:
+        return []
+
+    out = []
+    for place in data.get("places", []):
+        if place.get("businessStatus") in CLOSED_STATUSES:
+            continue
+        name = place.get("displayName", {}).get("text", "")
+        if not name:
+            continue
+        location = place.get("location") or {}
+        out.append({
+            "place_id": place.get("id"),
+            "name": name,
+            "addr": place.get("formattedAddress", ""),
+            "rating": place.get("rating"),
+            "photo_ref": _first_photo_ref(place),
+            "lat": location.get("latitude"),
+            "lng": location.get("longitude"),
+        })
+    return out
+
+
 async def find_brewery_venues(city: str, limit: int = 8, country: str = "") -> list:
     """Real, Places-sourced breweries/taprooms for a city — same mechanism
     as find_bars_venues/find_winery_venues (no ingest content pipeline for

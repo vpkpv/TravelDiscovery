@@ -146,6 +146,33 @@ if [ "${AUTH_ENABLED:-}" = "true" ]; then
   fi
 fi
 
+if [ "${AUTH_ENABLED:-}" = "true" ]; then
+  # Diary photo uploads (POST /api/diary/{entry_id}/photo) need somewhere
+  # to actually store the files — Firestore's 1MB-per-document limit rules
+  # it out directly. One bucket per project, named off PROJECT_ID so it
+  # never collides with anyone else's; idempotent, like the TTL policy
+  # above. Uniform bucket-level access (not per-object ACLs) is what lets
+  # blob.make_public() in main.py just work without extra per-call setup.
+  DIARY_PHOTOS_BUCKET="${PROJECT_ID}-diary-photos"
+  if ! gcloud storage buckets describe "gs://${DIARY_PHOTOS_BUCKET}" >/dev/null 2>&1; then
+    gcloud storage buckets create "gs://${DIARY_PHOTOS_BUCKET}" \
+      --location "$REGION" --uniform-bucket-level-access >/dev/null
+  fi
+
+  API_SA=$(gcloud run services describe travel-api --region "$REGION" --format='value(spec.template.spec.serviceAccountName)' 2>/dev/null)
+  if [ -z "$API_SA" ]; then
+    API_SA=$(gcloud iam service-accounts list --filter="displayName:'Default compute service account'" --format='value(email)' | head -n1)
+  fi
+  gcloud storage buckets add-iam-policy-binding "gs://${DIARY_PHOTOS_BUCKET}" \
+    --member "serviceAccount:${API_SA}" \
+    --role "roles/storage.objectAdmin" >/dev/null
+
+  gcloud run services update travel-api \
+    --region "$REGION" \
+    --update-env-vars "DIARY_PHOTOS_BUCKET=${DIARY_PHOTOS_BUCKET}" \
+    >/dev/null
+fi
+
 MCP_URL=""
 if [ "${DEPLOY_MCP:-}" = "true" ]; then
   echo

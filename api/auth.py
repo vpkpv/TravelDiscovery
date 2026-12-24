@@ -27,6 +27,7 @@ import firebase_admin
 from fastapi import Header, HTTPException
 from firebase_admin import auth as firebase_auth
 from firebase_admin import firestore
+from firebase_admin import storage as firebase_storage
 
 log = logging.getLogger("auth")
 
@@ -95,6 +96,25 @@ def is_admin(email: str) -> bool:
 def firestore_client():
     _ensure_initialized()
     return _db
+
+
+# Unset by default — explicit opt-in, same reasoning as configured() above:
+# deploy.sh only creates this bucket and grants it when AUTH_ENABLED is on
+# (see its diary-photos block), so an unset name here means "not
+# provisioned yet" rather than a guessable default that would fail deep
+# inside firebase_admin.storage with a less obvious error.
+_DIARY_PHOTOS_BUCKET = os.environ.get("DIARY_PHOTOS_BUCKET", "").strip()
+
+
+def diary_photos_bucket():
+    """The Cloud Storage bucket diary photo uploads go to (see main.py's
+    POST /api/diary/{entry_id}/photo) — None if DIARY_PHOTOS_BUCKET isn't
+    set, so that endpoint can 404 cleanly instead of this blowing up.
+    """
+    if not _DIARY_PHOTOS_BUCKET:
+        return None
+    _ensure_initialized()
+    return firebase_storage.bucket(name=_DIARY_PHOTOS_BUCKET)
 
 
 async def verify_token(id_token: str) -> dict:

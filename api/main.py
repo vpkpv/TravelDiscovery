@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 
 load_dotenv()  # picks up api/.env for local dev — see .env.example
 
-from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Cookie, Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import RedirectResponse, Response
@@ -1411,6 +1411,47 @@ def delete_diary_entry(entry_id: str, user: dict = Depends(auth.current_user)):
     except Exception:
         pass  # nothing to delete (no doc yet) — same end state either way
     return {"ok": True}
+
+
+@app.get("/api/nearby")
+async def get_nearby(lat: float = Query(...), lng: float = Query(...), user: dict = Depends(auth.current_user)):
+    """Real, Places-sourced venues near the caller's current GPS position —
+    backs the diary's "check in nearby" flow (places.find_nearby_places),
+    tap-to-confirm instead of typing a name and city by hand. Behind the
+    same closed-pilot auth gate as every other authenticated endpoint,
+    since it's a real (if small) Places API cost per tap, not a free
+    lookup.
+    """
+    return {"places": await places.find_nearby_places(lat, lng)}
+
+
+@app.post("/api/diary/{entry_id}/photo")
+async def add_diary_photo(entry_id: str, file: UploadFile = File(...), user: dict = Depends(auth.current_user)):
+    """Uploads one photo (what you ordered, the place itself, ...) to this
+    diary entry — appended to its `photos` list, not replacing one, since
+    an entry can carry several. Stored in Cloud Storage rather than
+    Firestore directly (a 1MB-per-document limit there would cap how many
+    and how large), under this account's uid so one user's photos are
+    never listable from another's. Public, unguessable object names
+    (uid/entry_id/token) are this app's access model for these, same
+    tradeoff saved_picks' own photo_ref already makes for Places photos —
+    there's no per-object auth check on read, only on the write above.
+    """
+    if not auth.configured():
+        raise HTTPException(status_code=404, detail="auth not enabled")
+    bucket = auth.diary_photos_bucket()
+    if bucket is None:
+        raise HTTPException(status_code=404, detail="photo storage not configured")
+    ext = Path(file.filename or "").suffix.lower() if file.filename else ""
+    if ext not in (".jpg", ".jpeg", ".png", ".heic", ".webp"):
+        ext = ".jpg"
+    blob_name = f"{user['uid']}/{entry_id}/{secrets.token_urlsafe(12)}{ext}"
+    blob = bucket.blob(blob_name)
+    blob.upload_from_file(file.file, content_type=file.content_type or "image/jpeg")
+    blob.make_public()
+    ref = auth.firestore_client().collection("diary_entries").document(user["uid"])
+    ref.update({f"items.{entry_id}.photos": firestore.ArrayUnion([blob.public_url])})
+    return {"ok": True, "url": blob.public_url}
 
 
 def _dismissed_ids(uid: str) -> set:
