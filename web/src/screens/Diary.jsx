@@ -24,6 +24,7 @@ export function Diary({ onDone }) {
   const [photoFiles, setPhotoFiles] = useState([]); // staged File objects, uploaded only once the entry itself exists
   const [photoPreviews, setPhotoPreviews] = useState([]); // matching object URLs, for a thumbnail row while still editing
   const [saving, setSaving] = useState(false);
+  const [viewing, setViewing] = useState(null); // the entry object a tap opened, or null — everything on a card is already visible inline, but cramped (full notes/all photos truncated to a small row), so this is a focused, full-size view of the same data, not new data
 
   useEffect(() => {
     api.getDiary()
@@ -330,7 +331,11 @@ export function Diary({ onDone }) {
           <div style={{ fontSize: 14, color: theme.textFaint }}>Nothing logged yet — add your first visit above.</div>
         )}
         {sorted.map((e) => (
-          <div key={e.id} style={{ background: theme.card, border: `1px solid ${theme.border}`, borderRadius: 16, padding: 14, marginBottom: 10 }}>
+          <div
+            key={e.id}
+            onClick={() => setViewing(e)}
+            style={{ background: theme.card, border: `1px solid ${theme.border}`, borderRadius: 16, padding: 14, marginBottom: 10, cursor: 'pointer' }}
+          >
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 15.5 }}>{e.name}</div>
@@ -344,7 +349,7 @@ export function Diary({ onDone }) {
                     several same-day entries apart, or see this was stored). */}
                 {e.addr && <div style={{ fontSize: 12, color: theme.textFaint, marginTop: 1 }}>{e.addr}</div>}
               </div>
-              <span onClick={() => removeEntry(e.id)} style={{ cursor: 'pointer', color: theme.textFaint, fontWeight: 700, padding: 4 }}>×</span>
+              <span onClick={(ev) => { ev.stopPropagation(); removeEntry(e.id); }} style={{ cursor: 'pointer', color: theme.textFaint, fontWeight: 700, padding: 4 }}>×</span>
             </div>
             {!!e.rating && (
               <div style={{ display: 'flex', gap: 2, marginTop: 6 }}>
@@ -376,6 +381,69 @@ export function Diary({ onDone }) {
           </div>
         ))}
       </div>
+
+      {viewing && (
+        <div
+          onClick={() => setViewing(null)}
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 20,
+            display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+          }}
+        >
+          <div
+            onClick={(ev) => ev.stopPropagation()}
+            style={{
+              background: theme.bg, borderRadius: '24px 24px 0 0', padding: '20px 24px 32px',
+              width: '100%', maxWidth: 460, maxHeight: '85vh', overflowY: 'auto', boxShadow: theme.shadowCard,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+              <div style={{ fontFamily: theme.fontDisplay, fontWeight: 600, fontSize: 22 }}>{viewing.name}</div>
+              <div onClick={() => setViewing(null)} style={{ cursor: 'pointer', fontSize: 14, fontWeight: 600, color: theme.text, flexShrink: 0, marginLeft: 12 }}>Close</div>
+            </div>
+            <div style={{ fontSize: 13.5, color: theme.textFaint, marginTop: 4 }}>
+              {[viewing.city, viewing.visited_at].filter(Boolean).join(' · ')}
+            </div>
+            {viewing.addr && <div style={{ fontSize: 13, color: theme.textFaint, marginTop: 2 }}>{viewing.addr}</div>}
+            {!!viewing.rating && (
+              <div style={{ display: 'flex', gap: 3, marginTop: 12 }}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <svg key={n} width="20" height="20" viewBox="0 0 24 24" fill={n <= viewing.rating ? theme.badgeGold : 'none'} stroke={theme.badgeGold} strokeWidth="1.6">
+                    <path d="M12 2l2.9 6.4 6.9.8-5.1 4.8 1.4 6.9L12 17.7l-6.1 3.2 1.4-6.9-5.1-4.8 6.9-.8z" />
+                  </svg>
+                ))}
+              </div>
+            )}
+            {viewing.notes && (
+              <div style={{ marginTop: 16 }}>
+                <div style={sectionLabelStyle}>Notes</div>
+                <div style={{ fontSize: 14.5, color: theme.textMuted, lineHeight: 1.5 }}>{viewing.notes}</div>
+              </div>
+            )}
+            {!!(viewing.photos && viewing.photos.length) && (
+              <div style={{ marginTop: 16 }}>
+                <div style={sectionLabelStyle}>Photos</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {viewing.photos.map((src) => (
+                    <img key={src} src={src} alt="" style={{ width: 110, height: 110, borderRadius: 14, objectFit: 'cover' }} />
+                  ))}
+                </div>
+              </div>
+            )}
+            {!!(viewing.purchases && viewing.purchases.length) && (
+              <div style={{ marginTop: 16 }}>
+                <div style={sectionLabelStyle}>Wines / items</div>
+                {viewing.purchases.map((p, i) => (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, color: theme.textMuted, marginTop: 4 }}>
+                    <span>{p.quantity > 1 ? `${p.quantity}× ` : ''}{p.name}</span>
+                    {p.price != null && <span>${(p.price * p.quantity).toFixed(2)}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
