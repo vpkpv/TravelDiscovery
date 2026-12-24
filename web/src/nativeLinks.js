@@ -27,14 +27,44 @@ if (isNative) {
   });
 }
 
+// An installed ("Add to Home Screen") PWA on iOS opens an external link
+// the same way the native app does above — in its own in-app Safari
+// sheet layered over the standalone app — and hits the identical
+// spent-blank-sheet problem when the destination hands off to its own
+// native app via a Universal Link (confirmed live: returning from Maps
+// showed exactly that blank sheet, stuck, with only its own close
+// button). There's no Browser.close()-style API for this path, but a
+// window.open() handle can be closed directly the moment this page is
+// visible again — only reachable without `noopener`/`noreferrer`, which
+// make window.open() return null by design. Scoped to standalone mode
+// specifically (not every plain browser tab): in an ordinary desktop/
+// mobile-Safari tab this app isn't installed into, auto-closing a
+// deliberately-opened tab the instant the user alt-tabs back would be a
+// real regression, not a fix, so that path keeps noopener/noreferrer and
+// its normal tab behavior.
+const isStandalonePWA = window.navigator.standalone === true
+  || window.matchMedia('(display-mode: standalone)').matches;
+
 // Opens a plain external link (a Maps or booking-provider URL) — the
-// in-app system browser on native, a normal new tab on web.
+// in-app system browser on native, a normal new tab on web (or, in an
+// installed PWA, a self-closing in-app sheet — see isStandalonePWA above).
 export function openExternal(url) {
   if (isNative) {
     Browser.open({ url });
-  } else {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
   }
+  if (!isStandalonePWA) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  const win = window.open(url, '_blank');
+  if (!win) return;
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    win.close();
+    document.removeEventListener('visibilitychange', onVisible);
+  };
+  document.addEventListener('visibilitychange', onVisible);
 }
 
 // Spotify OAuth inside the native shell: same two-leg flow as the web
