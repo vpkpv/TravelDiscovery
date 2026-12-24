@@ -153,24 +153,50 @@ if [ "${AUTH_ENABLED:-}" = "true" ]; then
   # never collides with anyone else's; idempotent, like the TTL policy
   # above. Uniform bucket-level access (not per-object ACLs) is what lets
   # blob.make_public() in main.py just work without extra per-call setup.
+  #
+  # Every gcloud call below is wrapped in its own check rather than left to
+  # `set -e` — this needs roles/storage.admin on top of what every other
+  # block in this script needs (see deploy.yml's setup comment), which a
+  # deployer might not have yet. Failing this hard would abort the rest of
+  # the script (the web frontend deploy included) over a feature nobody
+  # asked this specific deploy to fix — better to skip it with a clear note
+  # than take everything else down with it.
   DIARY_PHOTOS_BUCKET="${PROJECT_ID}-diary-photos"
+  diary_photos_ready=true
+
   if ! gcloud storage buckets describe "gs://${DIARY_PHOTOS_BUCKET}" >/dev/null 2>&1; then
-    gcloud storage buckets create "gs://${DIARY_PHOTOS_BUCKET}" \
-      --location "$REGION" --uniform-bucket-level-access >/dev/null
+    if ! gcloud storage buckets create "gs://${DIARY_PHOTOS_BUCKET}" \
+        --location "$REGION" --uniform-bucket-level-access >/dev/null 2>&1; then
+      diary_photos_ready=false
+    fi
   fi
 
-  API_SA=$(gcloud run services describe travel-api --region "$REGION" --format='value(spec.template.spec.serviceAccountName)' 2>/dev/null)
-  if [ -z "$API_SA" ]; then
-    API_SA=$(gcloud iam service-accounts list --filter="displayName:'Default compute service account'" --format='value(email)' | head -n1)
+  if [ "$diary_photos_ready" = true ]; then
+    API_SA=$(gcloud run services describe travel-api --region "$REGION" --format='value(spec.template.spec.serviceAccountName)' 2>/dev/null)
+    if [ -z "$API_SA" ]; then
+      API_SA=$(gcloud iam service-accounts list --filter="displayName:'Default compute service account'" --format='value(email)' | head -n1)
+    fi
+    if gcloud storage buckets add-iam-policy-binding "gs://${DIARY_PHOTOS_BUCKET}" \
+        --member "serviceAccount:${API_SA}" \
+        --role "roles/storage.objectAdmin" >/dev/null 2>&1; then
+      gcloud run services update travel-api \
+        --region "$REGION" \
+        --update-env-vars "DIARY_PHOTOS_BUCKET=${DIARY_PHOTOS_BUCKET}" \
+        >/dev/null
+    else
+      diary_photos_ready=false
+    fi
   fi
-  gcloud storage buckets add-iam-policy-binding "gs://${DIARY_PHOTOS_BUCKET}" \
-    --member "serviceAccount:${API_SA}" \
-    --role "roles/storage.objectAdmin" >/dev/null
 
-  gcloud run services update travel-api \
-    --region "$REGION" \
-    --update-env-vars "DIARY_PHOTOS_BUCKET=${DIARY_PHOTOS_BUCKET}" \
-    >/dev/null
+  if [ "$diary_photos_ready" != true ]; then
+    echo
+    echo "Note: couldn't create/IAM the diary-photos bucket (needs roles/storage.admin"
+    echo "on this deploy's service account — see deploy.yml's setup comment)."
+    echo "Diary photo uploads will 404 until it's set up manually:"
+    echo "  gcloud storage buckets create gs://${DIARY_PHOTOS_BUCKET} --location $REGION --uniform-bucket-level-access"
+    echo "  gcloud storage buckets add-iam-policy-binding gs://${DIARY_PHOTOS_BUCKET} --member serviceAccount:<travel-api's SA> --role roles/storage.objectAdmin"
+    echo "  gcloud run services update travel-api --region $REGION --update-env-vars DIARY_PHOTOS_BUCKET=${DIARY_PHOTOS_BUCKET}"
+  fi
 fi
 
 MCP_URL=""
