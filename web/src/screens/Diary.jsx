@@ -25,6 +25,7 @@ export function Diary({ onDone }) {
   const [photoPreviews, setPhotoPreviews] = useState([]); // matching object URLs, for a thumbnail row while still editing
   const [saving, setSaving] = useState(false);
   const [viewing, setViewing] = useState(null); // the entry object a tap opened, or null — everything on a card is already visible inline, but cramped (full notes/all photos truncated to a small row), so this is a focused, full-size view of the same data, not new data
+  const [addingPhotoTo, setAddingPhotoTo] = useState(false); // true while a photo upload to an already-saved entry (from the detail view) is in flight
 
   useEffect(() => {
     api.getDiary()
@@ -85,6 +86,26 @@ export function Diary({ onDone }) {
       URL.revokeObjectURL(p[i]);
       return p.filter((_, idx) => idx !== i);
     });
+  };
+
+  // Adds a photo to an entry that's already saved — the add-entry form's
+  // photo picker above only ever attached to a brand-new entry, with no
+  // way to go back and add one to a past visit afterward. The upload
+  // endpoint itself (api.uploadDiaryPhoto) already takes any entry_id, not
+  // just a fresh one, so this is a thin wrapper: upload, then patch both
+  // the detail view and the underlying list with the new photo, same
+  // shape api/main.py's own ArrayUnion already produced server side.
+  const addPhotoToEntry = async (entryId, file) => {
+    setAddingPhotoTo(true);
+    try {
+      const { url } = await api.uploadDiaryPhoto(entryId, file);
+      setEntries((entries || []).map((e) => (e.id === entryId ? { ...e, photos: [...(e.photos || []), url] } : e)));
+      setViewing((v) => (v && v.id === entryId ? { ...v, photos: [...(v.photos || []), url] } : v));
+    } catch {
+      setError("Couldn't add that photo — check your connection and try again.");
+    } finally {
+      setAddingPhotoTo(false);
+    }
   };
 
   const resetForm = () => {
@@ -420,16 +441,27 @@ export function Diary({ onDone }) {
                 <div style={{ fontSize: 14.5, color: theme.textMuted, lineHeight: 1.5 }}>{viewing.notes}</div>
               </div>
             )}
-            {!!(viewing.photos && viewing.photos.length) && (
-              <div style={{ marginTop: 16 }}>
-                <div style={sectionLabelStyle}>Photos</div>
+            <div style={{ marginTop: 16 }}>
+              <div style={{ ...sectionLabelStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span>Photos</span>
+                <label style={{ cursor: addingPhotoTo ? 'default' : 'pointer', color: theme.accentFood, fontWeight: 600, fontSize: 13, textTransform: 'none', letterSpacing: 0, opacity: addingPhotoTo ? 0.6 : 1 }}>
+                  {addingPhotoTo ? 'Uploading…' : '+ Add'}
+                  <input
+                    type="file" accept="image/*" capture="environment"
+                    disabled={addingPhotoTo}
+                    onChange={(e) => { const f = e.target.files[0]; if (f) addPhotoToEntry(viewing.id, f); e.target.value = ''; }}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+              </div>
+              {!!(viewing.photos && viewing.photos.length) && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {viewing.photos.map((src) => (
                     <img key={src} src={src} alt="" style={{ width: 110, height: 110, borderRadius: 14, objectFit: 'cover' }} />
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
             {!!(viewing.purchases && viewing.purchases.length) && (
               <div style={{ marginTop: 16 }}>
                 <div style={sectionLabelStyle}>Wines / items</div>
