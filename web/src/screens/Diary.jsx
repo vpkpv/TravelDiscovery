@@ -320,7 +320,7 @@ export function Diary({ onDone }) {
               >
                 +
                 <input
-                  type="file" accept="image/*" capture="environment" multiple
+                  type="file" accept="image/*" multiple
                   onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }}
                   style={{ display: 'none' }}
                 />
@@ -447,7 +447,7 @@ export function Diary({ onDone }) {
                 <label style={{ cursor: addingPhotoTo ? 'default' : 'pointer', color: theme.accentFood, fontWeight: 600, fontSize: 13, textTransform: 'none', letterSpacing: 0, opacity: addingPhotoTo ? 0.6 : 1 }}>
                   {addingPhotoTo ? 'Uploading…' : '+ Add'}
                   <input
-                    type="file" accept="image/*" capture="environment"
+                    type="file" accept="image/*"
                     disabled={addingPhotoTo}
                     onChange={(e) => { const f = e.target.files[0]; if (f) addPhotoToEntry(viewing.id, f); e.target.value = ''; }}
                     style={{ display: 'none' }}
