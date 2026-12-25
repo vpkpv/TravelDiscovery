@@ -95,14 +95,24 @@ export function Diary({ onDone }) {
   // just a fresh one, so this is a thin wrapper: upload, then patch both
   // the detail view and the underlying list with the new photo, same
   // shape api/main.py's own ArrayUnion already produced server side.
-  const addPhotoToEntry = async (entryId, file) => {
+  const addPhotoToEntry = async (entryId, fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
     setAddingPhotoTo(true);
     try {
-      const { url } = await api.uploadDiaryPhoto(entryId, file);
-      setEntries((entries || []).map((e) => (e.id === entryId ? { ...e, photos: [...(e.photos || []), url] } : e)));
-      setViewing((v) => (v && v.id === entryId ? { ...v, photos: [...(v.photos || []), url] } : v));
-    } catch {
-      setError("Couldn't add that photo — check your connection and try again.");
+      // One at a time, not Promise.all — these are real uploads (not just
+      // Firestore writes), and uploading several large photos in parallel
+      // on a mobile connection is more likely to time one out than to
+      // finish any faster; a failed one here still lets the rest proceed.
+      for (const file of files) {
+        try {
+          const { url } = await api.uploadDiaryPhoto(entryId, file);
+          setEntries((entries || []).map((e) => (e.id === entryId ? { ...e, photos: [...(e.photos || []), url] } : e)));
+          setViewing((v) => (v && v.id === entryId ? { ...v, photos: [...(v.photos || []), url] } : v));
+        } catch {
+          setError("Couldn't add one of those photos — check your connection and try again.");
+        }
+      }
     } finally {
       setAddingPhotoTo(false);
     }
@@ -447,9 +457,9 @@ export function Diary({ onDone }) {
                 <label style={{ cursor: addingPhotoTo ? 'default' : 'pointer', color: theme.accentFood, fontWeight: 600, fontSize: 13, textTransform: 'none', letterSpacing: 0, opacity: addingPhotoTo ? 0.6 : 1 }}>
                   {addingPhotoTo ? 'Uploading…' : '+ Add'}
                   <input
-                    type="file" accept="image/*"
+                    type="file" accept="image/*" multiple
                     disabled={addingPhotoTo}
-                    onChange={(e) => { const f = e.target.files[0]; if (f) addPhotoToEntry(viewing.id, f); e.target.value = ''; }}
+                    onChange={(e) => { addPhotoToEntry(viewing.id, e.target.files); e.target.value = ''; }}
                     style={{ display: 'none' }}
                   />
                 </label>
