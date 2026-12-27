@@ -64,22 +64,29 @@ else
 fi
 
 echo "== Deploying API =="
-# Default 1, not 0 (Cloud Run's own default) — a cold start here (container
-# boot + importing firebase_admin, google-genai, google-cloud-storage, mcp,
-# ...) stalls the app's own loading screen for every user hitting a scaled-
-# to-zero instance, which is most of them under a small pilot's low,
-# intermittent traffic (confirmed live, 2026-12-27: a user screenshot of
-# exactly the "this is taking longer than usual" message AuthGate.jsx's own
-# LoadingScreen shows for a slow /api/me). Costs ~$5-15/month in ongoing
-# Cloud Run billing for the always-on instance instead of $0 when idle — a
-# deliberate tradeoff for a pilot, not free; override with
-# API_MIN_INSTANCES=0 to go back to scale-to-zero.
-API_MIN_INSTANCES="${API_MIN_INSTANCES:-1}"
+# Stays at Cloud Run's own scale-to-zero default (min-instances 0, $0 when
+# idle) rather than paying to keep an instance always warm — the user
+# wants cost minimized, not traded for latency. --cpu-boost instead:
+# temporarily gives a cold-starting container extra CPU specifically
+# during startup, which Google documents as cutting cold-start latency
+# substantially, billed only for that brief burst (same per-vCPU-second
+# rate, just more of them for a few seconds), not continuously like
+# --min-instances would be. Doesn't eliminate the cold start (a scaled-to-
+# zero instance still has to boot), just shortens it — confirmed live,
+# 2026-12-27: a user hit the "this is taking longer than usual" message
+# AuthGate.jsx's own LoadingScreen shows for a slow /api/me, the scenario
+# this is meant to make less likely to recur.
+#
+# Set API_MIN_INSTANCES=1 to go back to an always-warm instance instead
+# (eliminates cold starts entirely, ~$2-4/month in ongoing Cloud Run
+# billing for a small instance instead of $0 when idle).
+API_MIN_INSTANCES="${API_MIN_INSTANCES:-0}"
 gcloud run deploy travel-api \
   --source ./api \
   --region "$REGION" \
   --allow-unauthenticated \
   --min-instances "$API_MIN_INSTANCES" \
+  --cpu-boost \
   --set-env-vars "GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY:-},GEMINI_API_KEY=${GEMINI_API_KEY:-},GEMINI_MODEL=${GEMINI_MODEL:-},SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID:-},SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET:-},GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID:-},GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET:-},AUTH_ENABLED=${AUTH_ENABLED:-}"
 
 API_URL=$(gcloud run services describe travel-api --region "$REGION" --format='value(status.url)')
