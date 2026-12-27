@@ -418,7 +418,7 @@ export default function App() {
       break;
 
     case 'diary':
-      screen = <Diary onDone={() => set({ step: diaryReturnStep(state) })} />;
+      screen = <Diary onDone={() => set({ step: diaryReturnStep(state) })} currentCity={state.city} />;
       break;
 
     default:

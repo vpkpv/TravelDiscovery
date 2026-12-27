@@ -2,19 +2,34 @@ import { useEffect, useState } from 'react';
 import { theme } from '../theme.js';
 import { api } from '../api.js';
 
+// Today's date as YYYY-MM-DD in the device's own local timezone — plain
+// `new Date().toISOString()` converts to UTC first, so anyone west of
+// Greenwich in the evening (confirmed live: Mexico City, evening) got
+// tomorrow's date as the "default" instead of today's.
+function todayLocal() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
 // A log of places this account has actually been to — distinct from Saved
 // (planning) and the in-feed Dismiss — see api/main.py's /api/diary. Each
 // entry is its own id (not keyed by venue), so a revisit is just another
 // entry, not an overwrite. `purchases` (optional, per entry) covers
 // something like a winery tasting or wine-club order — a list of
 // {name, price, quantity} rows — not just a plain restaurant visit.
-export function Diary({ onDone }) {
+// `currentCity` — the city the app is currently browsing (App.jsx's
+// state.city), used only to default the add-entry form's City field: most
+// diary entries happen on an active trip, and "I'm currently looking at
+// Puebla" is a much better guess than leaving it blank for the user to
+// type every time, including for a "check in nearby" pick, which only
+// ever had a name/address from Places, never a clean city name.
+export function Diary({ onDone, currentCity }) {
   const [entries, setEntries] = useState(null); // null = still loading
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
-  const [city, setCity] = useState('');
-  const [visitedAt, setVisitedAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [city, setCity] = useState(currentCity?.name || '');
+  const [visitedAt, setVisitedAt] = useState(todayLocal);
   const [rating, setRating] = useState(0);
   const [notes, setNotes] = useState('');
   const [purchases, setPurchases] = useState([]); // [{name, price, quantity}]
@@ -26,6 +41,9 @@ export function Diary({ onDone }) {
   const [saving, setSaving] = useState(false);
   const [viewing, setViewing] = useState(null); // the entry object a tap opened, or null — everything on a card is already visible inline, but cramped (full notes/all photos truncated to a small row), so this is a focused, full-size view of the same data, not new data
   const [addingPhotoTo, setAddingPhotoTo] = useState(false); // true while a photo upload to an already-saved entry (from the detail view) is in flight
+  const [editingNotes, setEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState('');
+  const [savingNotes, setSavingNotes] = useState(false);
 
   useEffect(() => {
     api.getDiary()
@@ -118,11 +136,32 @@ export function Diary({ onDone }) {
     }
   };
 
+  // Notes were visible in the detail view but never editable after an
+  // entry was saved — editDiaryEntry (PUT /api/diary/{entry_id}) already
+  // existed for exactly this, just never wired to anything. That endpoint
+  // replaces the whole stored entry, not a partial patch, so this sends
+  // viewing's full current data with just notes swapped in, not notes alone.
+  const saveNotesEdit = async () => {
+    const { id, ...entryData } = viewing;
+    setSavingNotes(true);
+    try {
+      const updated = { ...entryData, notes: notesDraft.trim() };
+      await api.editDiaryEntry(id, updated);
+      setEntries((entries || []).map((e) => (e.id === id ? { id, ...updated } : e)));
+      setViewing({ id, ...updated });
+      setEditingNotes(false);
+    } catch {
+      setError("Couldn't save that note — check your connection and try again.");
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
   const resetForm = () => {
     setName('');
-    setCity('');
+    setCity(currentCity?.name || '');
     setAddr('');
-    setVisitedAt(new Date().toISOString().slice(0, 10));
+    setVisitedAt(todayLocal());
     setRating(0);
     setNotes('');
     setPurchases([]);
@@ -364,7 +403,7 @@ export function Diary({ onDone }) {
         {sorted.map((e) => (
           <div
             key={e.id}
-            onClick={() => setViewing(e)}
+            onClick={() => { setViewing(e); setEditingNotes(false); }}
             style={{ background: theme.card, border: `1px solid ${theme.border}`, borderRadius: 16, padding: 14, marginBottom: 10, cursor: 'pointer' }}
           >
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
@@ -415,7 +454,7 @@ export function Diary({ onDone }) {
 
       {viewing && (
         <div
-          onClick={() => setViewing(null)}
+          onClick={() => { setViewing(null); setEditingNotes(false); }}
           style={{
             position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 20,
             display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
@@ -430,7 +469,7 @@ export function Diary({ onDone }) {
           >
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
               <div style={{ fontFamily: theme.fontDisplay, fontWeight: 600, fontSize: 22 }}>{viewing.name}</div>
-              <div onClick={() => setViewing(null)} style={{ cursor: 'pointer', fontSize: 14, fontWeight: 600, color: theme.text, flexShrink: 0, marginLeft: 12 }}>Close</div>
+              <div onClick={() => { setViewing(null); setEditingNotes(false); }} style={{ cursor: 'pointer', fontSize: 14, fontWeight: 600, color: theme.text, flexShrink: 0, marginLeft: 12 }}>Close</div>
             </div>
             <div style={{ fontSize: 13.5, color: theme.textFaint, marginTop: 4 }}>
               {[viewing.city, viewing.visited_at].filter(Boolean).join(' · ')}
@@ -445,12 +484,46 @@ export function Diary({ onDone }) {
                 ))}
               </div>
             )}
-            {viewing.notes && (
-              <div style={{ marginTop: 16 }}>
-                <div style={sectionLabelStyle}>Notes</div>
-                <div style={{ fontSize: 14.5, color: theme.textMuted, lineHeight: 1.5 }}>{viewing.notes}</div>
+            <div style={{ marginTop: 16 }}>
+              <div style={{ ...sectionLabelStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span>Notes</span>
+                {!editingNotes && (
+                  <span
+                    onClick={() => { setNotesDraft(viewing.notes || ''); setEditingNotes(true); }}
+                    style={{ cursor: 'pointer', color: theme.accentFood, fontWeight: 600, fontSize: 13, textTransform: 'none', letterSpacing: 0 }}
+                  >
+                    {viewing.notes ? 'Edit' : '+ Add'}
+                  </span>
+                )}
               </div>
-            )}
+              {editingNotes ? (
+                <div>
+                  <textarea
+                    autoFocus
+                    value={notesDraft}
+                    onChange={(e) => setNotesDraft(e.target.value)}
+                    style={{
+                      width: '100%', border: `1px solid ${theme.border}`, borderRadius: 12, padding: '10px 14px',
+                      fontSize: 14.5, color: theme.text, outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit',
+                      minHeight: 80, resize: 'vertical',
+                    }}
+                  />
+                  <div style={{ display: 'flex', gap: 14, marginTop: 8 }}>
+                    <span
+                      onClick={savingNotes ? undefined : saveNotesEdit}
+                      style={{ cursor: savingNotes ? 'default' : 'pointer', color: theme.accentFood, fontWeight: 600, fontSize: 13.5, opacity: savingNotes ? 0.6 : 1 }}
+                    >
+                      {savingNotes ? 'Saving…' : 'Save'}
+                    </span>
+                    <span onClick={() => setEditingNotes(false)} style={{ cursor: 'pointer', color: theme.textFaint, fontWeight: 600, fontSize: 13.5 }}>
+                      Cancel
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                viewing.notes && <div style={{ fontSize: 14.5, color: theme.textMuted, lineHeight: 1.5 }}>{viewing.notes}</div>
+              )}
+            </div>
             <div style={{ marginTop: 16 }}>
               <div style={{ ...sectionLabelStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span>Photos</span>
