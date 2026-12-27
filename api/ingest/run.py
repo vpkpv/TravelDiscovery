@@ -765,6 +765,18 @@ ARTICLES = [
         "source": "Time Out — Best Restaurant Openings in Mexico City 2026",
     },
     # URL surfaced directly in a WebSearch result's structured links,
+    # 2026-12-27 — added at user request after Carmela y Sal (a real,
+    # Michelin-listed, 4.7-rated-on-OpenTable Tabasco-focused restaurant)
+    # turned up missing. The "openings 2026" entry above only covers new
+    # restaurants, and the other existing Mexico City source is a chef-
+    # naming piece, not a restaurant list — neither would ever surface an
+    # established place like this one.
+    {
+        "url": "https://timeout.com/mexico-city/restaurants/best-restaurants-in-mexico-city",
+        "city": "Mexico City",
+        "source": "Time Out — Best Restaurants in Mexico City",
+    },
+    # URL surfaced directly in a WebSearch result's structured links,
     # 2026-11-07 — daily-discovery scheduled search. Miami has zero Resy
     # Hit List entries despite the series being heavily used for ~16
     # other cities already in this file.
