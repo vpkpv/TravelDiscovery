@@ -80,6 +80,12 @@ echo "== Deploying API =="
 # Set API_MIN_INSTANCES=1 to go back to an always-warm instance instead
 # (eliminates cold starts entirely, ~$2-4/month in ongoing Cloud Run
 # billing for a small instance instead of $0 when idle).
+# ^|^ switches this flag's pair-delimiter from its default comma to |,
+# since ADMIN_EMAILS' own value is itself comma-separated (multiple admin
+# addresses) — plain comma-separated parsing here would split that value
+# apart into bogus extra "pairs" with no "=" in them, the same class of
+# bug INGEST_SOURCE_FILTER hit earlier for the same reason. (Not @ either
+# — every email address already contains one.)
 API_MIN_INSTANCES="${API_MIN_INSTANCES:-0}"
 gcloud run deploy travel-api \
   --source ./api \
@@ -87,7 +93,7 @@ gcloud run deploy travel-api \
   --allow-unauthenticated \
   --min-instances "$API_MIN_INSTANCES" \
   --cpu-boost \
-  --set-env-vars "GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY:-},GEMINI_API_KEY=${GEMINI_API_KEY:-},GEMINI_MODEL=${GEMINI_MODEL:-},SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID:-},SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET:-},GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID:-},GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET:-},AUTH_ENABLED=${AUTH_ENABLED:-}"
+  --set-env-vars "^|^GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY:-}|GEMINI_API_KEY=${GEMINI_API_KEY:-}|GEMINI_MODEL=${GEMINI_MODEL:-}|SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID:-}|SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET:-}|GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID:-}|GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET:-}|AUTH_ENABLED=${AUTH_ENABLED:-}|ADMIN_EMAILS=${ADMIN_EMAILS:-}"
 
 API_URL=$(gcloud run services describe travel-api --region "$REGION" --format='value(status.url)')
 echo "API live at: $API_URL"
