@@ -687,7 +687,7 @@ async def _fetch_winery_venues(city: str, country: str) -> Optional[list]:
     return out
 
 
-async def find_nearby_places(lat: float, lng: float, radius_m: float = 200, limit: int = 8) -> list:
+async def find_nearby_places(lat: float, lng: float, radius_m: float = 500, limit: int = 8) -> list:
     """Real, Places-sourced venues near a live GPS position — lets a diary
     check-in confirm "I'm here" with a tap instead of typing a name and
     city by hand (see Diary.jsx). Deliberately not cached like the
@@ -698,6 +698,14 @@ async def find_nearby_places(lat: float, lng: float, radius_m: float = 200, limi
     feed load. No type/country filter either — a check-in can genuinely
     be anywhere (a restaurant, a bar, a hotel), unlike the category-
     specific functions above.
+
+    rankPreference=DISTANCE (not the API default of POPULARITY): without
+    it, a block-level cluster of venues can surface by Google's notion of
+    prominence (e.g. a department store) ahead of the thing actually
+    closest to where the user is standing, which is the whole point of a
+    *check-in*. Radius bumped from 200m to 500m for the same reason — in
+    a dense neighborhood, the right venue is often just across the street,
+    not within 200m of a GPS fix that's rarely pinpoint-accurate anyway.
     """
     if not configured():
         return []
@@ -705,6 +713,7 @@ async def find_nearby_places(lat: float, lng: float, radius_m: float = 200, limi
         "places:searchNearby",
         {
             "maxResultCount": limit,
+            "rankPreference": "DISTANCE",
             "locationRestriction": {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": radius_m}},
         },
         field_mask="places.id,places.formattedAddress,places.rating,places.businessStatus,places.displayName,places.photos,places.location",
