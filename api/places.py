@@ -687,7 +687,7 @@ async def _fetch_winery_venues(city: str, country: str) -> Optional[list]:
     return out
 
 
-async def find_nearby_places(lat: float, lng: float, radius_m: float = 500, limit: int = 8) -> list:
+async def find_nearby_places(lat: float, lng: float, radius_m: float = 500, limit: int = 20) -> list:
     """Real, Places-sourced venues near a live GPS position — lets a diary
     check-in confirm "I'm here" with a tap instead of typing a name and
     city by hand (see Diary.jsx). Deliberately not cached like the
@@ -706,6 +706,13 @@ async def find_nearby_places(lat: float, lng: float, radius_m: float = 500, limi
     *check-in*. Radius bumped from 200m to 500m for the same reason — in
     a dense neighborhood, the right venue is often just across the street,
     not within 200m of a GPS fix that's rarely pinpoint-accurate anyway.
+
+    limit bumped from 8 to 20 (the API's max for this call): a single
+    multi-tenant building can have 7+ distinct Places entries at the
+    identical lat/lng (several unrelated businesses registered at one
+    street address is common in dense neighborhoods), so a venue genuinely
+    at that address can still miss an 8-result cut even after fixing
+    radius/ranking above.
     """
     if not configured():
         return []
