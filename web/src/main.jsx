@@ -5,6 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import { AuthGate } from './AuthGate.jsx';
 import { SharedTrip } from './screens/SharedTrip.jsx';
 import { Admin } from './screens/Admin.jsx';
+import { UpdateBanner } from './UpdateBanner.jsx';
 import './global.css';
 
 // A shared trip link (see ResultsFeed.jsx's "Share this trip") has to be
@@ -33,6 +34,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         {isAdminRoute ? <Admin /> : <App />}
       </AuthGate>
     )}
+    <UpdateBanner />
     </ErrorBoundary>
   </React.StrictMode>,
 );
