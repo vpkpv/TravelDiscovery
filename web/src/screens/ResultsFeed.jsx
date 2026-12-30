@@ -225,6 +225,18 @@ function ResultCard({ item, saved, onToggleSave, onDismiss, country }) {
             Live music
           </div>
         )}
+        {item.diary_visit && (
+          <div style={{
+            display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 5, marginLeft: (item.credential || hasLiveMusic(item)) ? 6 : 0,
+            background: withAlpha(theme.spotifyGreen, 0.14), color: theme.spotifyGreenDark, padding: '3px 9px', borderRadius: 10,
+            fontWeight: 600, fontSize: 12,
+          }}>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 6L9 17l-5-5" />
+            </svg>
+            {item.diary_visit.rating ? `You've been here · ${item.diary_visit.rating}★` : "You've been here"}
+          </div>
+        )}
         {sourceUrl(item) ? (
           <div
             onClick={(e) => { e.stopPropagation(); openExternal(sourceUrl(item)); }}

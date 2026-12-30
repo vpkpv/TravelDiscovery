@@ -1364,7 +1364,10 @@ def get_diary(user: dict = Depends(auth.current_user)):
     something like a winery tasting or wine-club order) — same
     intentionally-unvalidated shape as SavedItemBody's `item`, since this
     is account-owned data the backend only stores and returns, never
-    reasons about.
+    reasons about. `place_id`, when present (a "check in nearby" entry
+    has one; a manually-typed entry doesn't), is the one exception — see
+    _diary_affinity, which does reason about it, to connect a visit back
+    to the same venue in the Results catalog.
     """
     if not auth.configured():
         raise HTTPException(status_code=404, detail="auth not enabled")
@@ -2002,7 +2005,57 @@ def _with_personal_why(items: list, music_genre: str, cuisine_list: list) -> lis
     ]
 
 
-def _taste_score(item: dict) -> int:
+def _diary_affinity(uid: str) -> dict:
+    """place_id -> {"rating": int|None, "visited_at": str} for every diary
+    entry this account logged that has a place_id — i.e. one created via
+    "check in nearby" (see Diary.jsx's pickNearby), not a manually-typed
+    entry, which has no reliable id to match against. This is the join key
+    the Results catalog's own items already use (see _grounded_items: an
+    item's "id" is its place_id, falling back to a synthetic id only when
+    Places grounding found nothing) — so a diary place_id that also shows
+    up as a result item's id is the same real-world venue, confirmed, not
+    a fuzzy name/address guess.
+    """
+    if not auth.configured() or not uid:
+        return {}
+    doc = auth.firestore_client().collection("diary_entries").document(uid).get()
+    if not doc.exists:
+        return {}
+    out = {}
+    for entry in doc.to_dict().get("items", {}).values():
+        pid = entry.get("place_id")
+        if not pid:
+            continue
+        # A revisit logs a second entry — keep the most recent one (diary
+        # entries sort newest-last the way they're inserted, so this just
+        # takes last-write-wins across the dict's natural iteration order).
+        out[pid] = {"rating": entry.get("rating"), "visited_at": entry.get("visited_at")}
+    return out
+
+
+def _with_diary_visit(items: list, diary_map: dict) -> list:
+    if not diary_map:
+        return items
+    return [
+        {**i, "diary_visit": diary_map[i["id"]]} if i["id"] in diary_map else i
+        for i in items
+    ]
+
+
+def _taste_score(item: dict, diary_map: Optional[dict] = None) -> int:
+    diary = (diary_map or {}).get(item["id"])
+    if diary:
+        rating = diary.get("rating") or 0
+        # A confirmed, rated visit outranks a self-reported preference
+        # match (chef_match/personal_why below) — it's what this account
+        # actually did, not what it said it likes. A visit rated 2★ or
+        # under is a clear "don't push this back at me" signal, so it's
+        # demoted below an untouched item instead; a 3★/unrated visit is
+        # genuinely neutral and falls through to the scores below.
+        if rating >= 4:
+            return 3
+        if rating and rating <= 2:
+            return -1
     if item.get("chef_match"):
         return 2
     if item.get("personal_why"):
@@ -2010,21 +2063,22 @@ def _taste_score(item: dict) -> int:
     return 0
 
 
-def _rank_by_taste(items: list) -> list:
+def _rank_by_taste(items: list, diary_map: Optional[dict] = None) -> list:
     """Stable sort so a pick this account's own taste actually matches —
-    a favorited chef, or a cuisine/genre pick (see _personal_why) —
-    surfaces first. The "taste-based ranking" story: cuisines/chefs/
-    genre used to only filter food in or out (see the cuisine filter in
-    _grounded_items), never reorder anything by how well it fits.
-    Python's sort is stable, so same-score items keep whatever order
-    they arrived in (editorial/ingest order, then live-fallback) instead
-    of being reshuffled arbitrarily. _rank_by_trip_distance, applied
-    after this when a trip is set, fully re-sorts food/bar by distance —
-    a stronger, more actionable signal once there's a real hotel to
-    measure from — so this mainly governs music ordering and the
-    no-trip-yet browsing case.
+    a favorited chef, a cuisine/genre pick (see _personal_why), or (the
+    strongest signal of all) a venue this account already visited and
+    rated via the diary — surfaces first. The "taste-based ranking"
+    story: cuisines/chefs/genre used to only filter food in or out (see
+    the cuisine filter in _grounded_items), never reorder anything by how
+    well it fits. Python's sort is stable, so same-score items keep
+    whatever order they arrived in (editorial/ingest order, then
+    live-fallback) instead of being reshuffled arbitrarily.
+    _rank_by_trip_distance, applied after this when a trip is set, fully
+    re-sorts food/bar by distance — a stronger, more actionable signal
+    once there's a real hotel to measure from — so this mainly governs
+    music ordering and the no-trip-yet browsing case.
     """
-    return sorted(items, key=lambda i: -_taste_score(i))
+    return sorted(items, key=lambda i: -_taste_score(i, diary_map))
 
 
 async def _assembled_items(
@@ -2045,7 +2099,13 @@ async def _assembled_items(
     cuisines = cuisines or []
     items = await _cached_grounded_items(city, music_genre, chefs, cuisines)
     items = _with_personal_why(items, music_genre, cuisines)
-    items = _rank_by_taste(items)
+    # Same cross-account-cache reasoning as the dismissed-item filter below
+    # applies to the diary: _cached_grounded_items is shared, so this
+    # account's own visit history has to be looked up and applied
+    # per-request too, never baked into the cached items themselves.
+    diary_map = await asyncio.to_thread(_diary_affinity, uid) if (auth.configured() and uid) else {}
+    items = _with_diary_visit(items, diary_map)
+    items = _rank_by_taste(items, diary_map)
     # _cached_grounded_items is a shared, cross-account cache, so a
     # dismissal can't be baked into it — filter it back out per-request
     # against this account's own dismissed_picks doc instead.

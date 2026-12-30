@@ -34,6 +34,7 @@ export function Diary({ onDone, currentCity }) {
   const [notes, setNotes] = useState('');
   const [purchases, setPurchases] = useState([]); // [{name, price, quantity}]
   const [addr, setAddr] = useState(''); // filled by "check in nearby" below, or left blank for a manually-typed entry
+  const [placeId, setPlaceId] = useState(''); // Google Places id, filled by "check in nearby" only — a manually-typed entry has no reliable way to resolve one, so this stays blank there. Lets the backend match a diary entry back to the exact same venue in the Results catalog (see main.py's _diary_affinity) — a manually-typed entry just can't take part in that until/unless it's resolved some other way.
   const [nearby, setNearby] = useState(null); // null = not searching, [] = no results, [...] = candidates to pick from
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [photoFiles, setPhotoFiles] = useState([]); // staged File objects, uploaded only once the entry itself exists
@@ -90,6 +91,7 @@ export function Diary({ onDone, currentCity }) {
   const pickNearby = (place) => {
     setName(place.name);
     setAddr(place.addr || '');
+    setPlaceId(place.place_id || '');
     setNearby(null);
   };
 
@@ -162,6 +164,7 @@ export function Diary({ onDone, currentCity }) {
     setName('');
     setCity(currentCity?.name || '');
     setAddr('');
+    setPlaceId('');
     setVisitedAt(todayLocal());
     setRating(0);
     setNotes('');
@@ -189,6 +192,7 @@ export function Diary({ onDone, currentCity }) {
       name: trimmedName,
       city: city.trim(),
       addr: addr.trim(),
+      place_id: placeId || null,
       visited_at: visitedAt,
       rating: rating || null,
       notes: notes.trim(),
