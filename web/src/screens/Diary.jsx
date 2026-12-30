@@ -44,6 +44,7 @@ export function Diary({ onDone, currentCity }) {
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
+  const [lightbox, setLightbox] = useState(null); // photo URL tapped from a thumbnail, shown full-size, or null
 
   useEffect(() => {
     api.getDiary()
@@ -434,7 +435,11 @@ export function Diary({ onDone, currentCity }) {
             {!!(e.photos && e.photos.length) && (
               <div style={{ display: 'flex', gap: 6, marginTop: 8, overflowX: 'auto' }}>
                 {e.photos.map((src) => (
-                  <img key={src} src={src} alt="" style={{ width: 64, height: 64, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
+                  <img
+                    key={src} src={src} alt=""
+                    onClick={(ev) => { ev.stopPropagation(); setLightbox(src); }}
+                    style={{ width: 64, height: 64, borderRadius: 10, objectFit: 'cover', flexShrink: 0, cursor: 'pointer' }}
+                  />
                 ))}
               </div>
             )}
@@ -540,7 +545,11 @@ export function Diary({ onDone, currentCity }) {
               {!!(viewing.photos && viewing.photos.length) && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {viewing.photos.map((src) => (
-                    <img key={src} src={src} alt="" style={{ width: 110, height: 110, borderRadius: 14, objectFit: 'cover' }} />
+                    <img
+                      key={src} src={src} alt=""
+                      onClick={() => setLightbox(src)}
+                      style={{ width: 110, height: 110, borderRadius: 14, objectFit: 'cover', cursor: 'pointer' }}
+                    />
                   ))}
                 </div>
               )}
@@ -557,6 +566,18 @@ export function Diary({ onDone, currentCity }) {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {lightbox && (
+        <div
+          onClick={() => setLightbox(null)}
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.9)', zIndex: 30,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
+          }}
+        >
+          <img src={lightbox} alt="" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 8 }} />
         </div>
       )}
     </div>
